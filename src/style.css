@@ -2932,3 +2932,4 @@ polyline.plate-corners-line { fill: none; stroke-dasharray: 6 4; }
 .chat-starters button { min-height: var(--tap); width: 100%; font-size: var(--text-sm); }
 /* Every line item on an order, one under another. */
 .order-contents-items { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.toggle-row { display: flex; white-space: normal; margin: 4px 0; }

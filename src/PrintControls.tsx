@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
 import { Pause, Play, Square, Upload, Trash2, FileBox, RefreshCw, Pencil, Info, Repeat, ChevronDown } from "lucide-react";
 import type { Asset, Category } from "./AssetLibrary";
+import { Toggle } from "./Toggle";
 import type { Machine } from "./live-workspace";
 import { Dialog } from "./Dialog";
 import { useSort, byName } from "./sort";
@@ -189,7 +190,7 @@ function RepeatPrint({ machine, notify }: { machine: Machine; notify: Notify }) 
         </label>
       ))}
       {!useAms && <p className="plate-meta">Prints from the external spool{machine.external ? ` (${machine.external.type})` : ""}.</p>}
-      <label className="check-row"><input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} /> Bed leveling before each print</label>
+      <Toggle label="Bed leveling before each print" checked={level} onChange={setLevel} />
       <label>How many more times<input aria-label="Repeat times" inputMode="numeric" placeholder="Until I stop it" value={times} onChange={(e) => setTimes(e.target.value.replace(/[^0-9]/g, ""))} /></label>
       <div className="watch-actions">
         <button className="primary" disabled={busy || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => send("POST")}><Repeat size={15} /> Start repeating</button>
@@ -216,7 +217,7 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
     [mapping, setMapping] = useState<number[]>([]),
     // Printers with no AMS loaded print from the external spool.
     [useAms, setUseAms] = useState(() => (machine.trays || []).some((t) => t.type)),
-    [level, setLevel] = useState(true),
+    [level, setLevel] = useState(true), [checkBed, setCheckBed] = useState(true),
     [held, setHeld] = useState<string | null>(null),
     [sending, setSending] = useState(false);
   useEffect(() => {
@@ -242,7 +243,7 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
       const r = await fetch(`/api/printers/${machine.id}/${again ? "reprint" : "print"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(again ? {} : { fileId }), plate: plate.index, amsMapping: mapping, useAms, bedLevelling: level, bedClear: anyway }),
+        body: JSON.stringify({ ...(again ? {} : { fileId }), plate: plate.index, amsMapping: mapping, useAms, bedLevelling: level, bedClear: anyway || !checkBed }),
       });
       const body = await r.json().catch(() => ({}));
       if (body.bed) return setHeld(body.error);
@@ -294,9 +295,10 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
             </label>
           ))}
           {!useAms && <p className="plate-meta">Prints from the external spool{machine.external ? ` (${machine.external.type})` : ""}.</p>}
-          <label className="check-row"><input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} /> Bed leveling</label>
+          <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
+          <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
           <button className="primary" disabled={sending || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => start()}>
-            <Play size={16} /> {sending ? "Checking the bed…" : "Start print"}
+            <Play size={16} /> {sending ? (checkBed ? "Checking the bed…" : "Starting…") : "Start print"}
           </button>
           {held && <BedHeld reason={held} busy={sending} onAnyway={() => start(true)} />}
         </>

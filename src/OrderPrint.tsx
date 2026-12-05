@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Play, Printer } from "lucide-react";
 import { Dialog } from "./Dialog";
+import { Toggle } from "./Toggle";
 import type { Machine } from "./live-workspace";
 import type { Order, PrintGroup } from "./order-model";
 import { BedHeld, useLibrary } from "./PrintControls";
@@ -79,7 +80,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   const printer = machines.find((m) => m.id === printerId);
   const trays = (printer?.trays || []).filter((t) => t.type);
   const [mapping, setMapping] = useState<number[]>([]);
-  const [level, setLevel] = useState(true), [held, setHeld] = useState<string | null>(null), [sending, setSending] = useState(false);
+  const [level, setLevel] = useState(true), [checkBed, setCheckBed] = useState(true), [held, setHeld] = useState<string | null>(null), [sending, setSending] = useState(false);
   const useAms = trays.length > 0;
   // Every filament on the plate prints in the order's colorway: the closest loaded spool.
   useEffect(() => {
@@ -96,7 +97,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
       const r = await fetch(`/api/orders/${order.id}/print`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ group: group.key, printer: printerId, plate: `${next.fileId}:${next.plate}`, useAms, amsMapping: mapping, bedLevelling: level, bedClear: anyway }),
+        body: JSON.stringify({ group: group.key, printer: printerId, plate: `${next.fileId}:${next.plate}`, useAms, amsMapping: mapping, bedLevelling: level, bedClear: anyway || !checkBed }),
       });
       const body = await r.json().catch(() => ({}));
       if (body.bed) return setHeld(body.error);
@@ -155,7 +156,8 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
             })()}
             {useAms && match && match.off >= WRONG_MATERIAL && <p className="order-print-warn">{printer?.name} has no {family(material)} loaded. This plate is sliced for {family(material)}.</p>}
             {useAms && match && match.off >= WRONG_COLOR && match.off < WRONG_MATERIAL && <p className="order-print-warn">No {colorway.toLowerCase()} spool is loaded in {printer?.name}. Check the slot before printing.</p>}
-            <label className="check-row"><input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} /> Bed leveling</label>
+            <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
+            <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
             <button className="primary" disabled={sending || !plate || (useAms && mapping.some((m) => m < 0))} onClick={() => send()}>
               <Play size={16} /> {sending ? "Checking the bed…" : `Start print on ${printer?.name || "printer"}`}
             </button>
