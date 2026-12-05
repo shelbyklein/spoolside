@@ -61,6 +61,8 @@ test('order rows print their case and faceplates on the best-matching printer', 
   await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('1');
   const start = dialog.getByRole('button', { name: 'Start print on AMS 3' });
   await expect(dialog.getByLabel('Build plate is clear')).toHaveCount(0);
+  await expect(dialog.getByRole('switch', { name: 'Bed leveling' })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Check the bed with the camera first' })).toBeChecked();
   await start.click();
   const held = dialog.getByRole('alert');
   await expect(held).toContainText('A grey case is still on the plate.');
