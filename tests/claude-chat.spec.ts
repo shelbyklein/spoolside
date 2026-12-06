@@ -51,7 +51,7 @@ test('Claude opens from the header, streams an answer with its tool steps, and s
   // The answer arrives: a camera step with its photo, a failed start, and a formatted reply.
   chat.items.push(
     { id: 2, kind: 'tool', created: Date.now(), name: 'camera', input: { printer: 'Desk' }, status: 'done', result: 'Desk · Ready', images: ['0b7e1d0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f.png'] },
-    { id: 3, kind: 'tool', created: Date.now(), name: 'start_print', input: { printer: 'Desk', file: 'x' }, status: 'error', result: 'Not started. The camera sees something on the bed.' },
+    { id: 3, kind: 'tool', created: Date.now(), name: 'start_print', input: { printer: 'Desk', file: 'x' }, status: 'done', result: 'Not started. The camera sees something on the bed.', images: ['1b7e1d0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f.png'] },
     { id: 4, kind: 'assistant', created: Date.now(), text: "Desk's bed **isn't clear** yet:\n\n- a part near the middle\n- glare on the left\n\nTell me when it's cleared." },
   );
   chat.running = false;
@@ -59,6 +59,7 @@ test('Claude opens from the header, streams an answer with its tool steps, and s
   await expect(panel.getByRole('status', { name: "Looked through Desk's camera" })).toBeVisible();
   await expect(panel.getByRole('img', { name: /Photo from looked through desk's camera/i })).toBeVisible();
   await expect(panel.getByRole('status', { name: "Couldn't start the print on Desk" })).toContainText('sees something on the bed');
+  await expect(panel.getByRole('img', { name: /Photo from couldn't start the print on desk/i })).toBeVisible();
   await expect(panel.locator('.chat-msg.assistant strong')).toHaveText("isn't clear");
   await expect(panel.locator('.chat-msg.assistant li')).toHaveCount(2);
   await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible();

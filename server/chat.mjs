@@ -107,7 +107,7 @@ export class ClaudeChat {
           type: "stdio",
           command: process.execPath,
           args: [path.resolve(here, "../mcp/server.mjs")],
-          env: { PATH: process.env.PATH || "", SPOOLSIDE_URL: `http://127.0.0.1:${this.port}`, SPOOLSIDE_API_KEY: this.apiKey() },
+          env: { PATH: process.env.PATH || "", SPOOLSIDE_URL: `http://127.0.0.1:${this.port}`, SPOOLSIDE_API_KEY: this.apiKey(), SPOOLSIDE_EMBEDDED: "1" },
           alwaysLoad: true,
         },
       },

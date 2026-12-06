@@ -92,8 +92,14 @@ test("print API validates library file, plate clearance and AMS mapping", async 
     assert.equal(last.name, "Touch Pin");
     assert.equal(await (await fetch(base + "/api/printers/P2/last-print", { headers })).json(), null);
     const reprint = (id, body) => fetch(base + `/api/printers/${id}/reprint`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    beds.push({ empty: false, reason: "A strand is on the plate." });
-    assert.match((await (await agent("/api/printers/P1/reprint", { plate: 1, useAms: true, amsMapping: [2, -1, 3] })).json()).error, /A strand is on the plate/);
+    beds.push({ empty: false, reason: "A strand is on the plate.", jpeg: Buffer.from("bed-photo-bytes") });
+    const heldReprint = await (await agent("/api/printers/P1/reprint", { plate: 1, useAms: true, amsMapping: [2, -1, 3] })).json();
+    assert.match(heldReprint.error, /A strand is on the plate/);
+    assert.equal(heldReprint.bed, true);
+    assert.equal(heldReprint.image, Buffer.from("bed-photo-bytes").toString("base64"));
+    beds.push({ empty: false, reason: "Something on the corner.", jpeg: Buffer.from("check-bed-bytes") });
+    const checked = await (await fetch(base + "/api/printers/P1/bed-check", { headers: { Authorization: "Bearer sps_test" } })).json();
+    assert.deepEqual(checked, { empty: false, reason: "Something on the corner.", image: Buffer.from("check-bed-bytes").toString("base64") });
     assert.match((await (await reprint("P1", { plate: 2, bedClear: true, useAms: false })).json()).error, /sliced plate/);
     assert.equal((await reprint("P2", { plate: 1, bedClear: true })).status, 404);
     assert.equal((await reprint("P1", { plate: 1, bedClear: true, useAms: true, amsMapping: [2, -1, 3] })).status, 200);

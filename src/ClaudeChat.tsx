@@ -22,10 +22,12 @@ async function call(method: string, url: string, body?: unknown): Promise<Chat> 
   return d;
 }
 
+const isHeldStart = (item: Item) => item.name === "start_print" && /^Not started\b/i.test(item.result || "");
+
 // What a Spoolside tool call did, in words.
 export function toolLabel(item: Item): string {
   const i = item.input || {}, p = typeof i.printer === "string" ? i.printer : "";
-  const failed = item.status === "error";
+  const failed = item.status === "error" || isHeldStart(item);
   switch (item.name) {
     case "printers": return "Checked the printers";
     case "camera": return `Looked through ${p ? `${p}'s` : "the"} camera`;
@@ -77,13 +79,14 @@ export function Markdown({ text }: { text: string }) {
 }
 
 function ToolStep({ item }: { item: Item }) {
+  const failed = item.status === "error" || isHeldStart(item);
   return (
-    <div className={`chat-tool ${item.status}`} role="status" aria-label={toolLabel(item)}>
+    <div className={`chat-tool ${failed ? "error" : item.status}`} role="status" aria-label={toolLabel(item)}>
       <span className="chat-tool-head">
-        {item.status === "running" ? <Loader2 size={13} className="spin" /> : item.status === "error" ? <AlertTriangle size={13} /> : <Check size={13} />}
+        {item.status === "running" ? <Loader2 size={13} className="spin" /> : failed ? <AlertTriangle size={13} /> : <Check size={13} />}
         {toolLabel(item)}
       </span>
-      {item.status === "error" && item.result && <small>{item.result}</small>}
+      {failed && item.result && <small>{item.result}</small>}
       {!!item.images?.length && (
         <span className="chat-tool-images">
           {item.images.map((f) => <a key={f} href={`/api/chat/images/${f}`} target="_blank" rel="noreferrer"><img src={`/api/chat/images/${f}`} alt={`Photo from ${toolLabel(item).toLowerCase()}`} /></a>)}

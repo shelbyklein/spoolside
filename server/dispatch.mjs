@@ -279,12 +279,18 @@ export class Dispatcher {
   }
   // One careful look right now, for a print started by hand.
   async checkBedNow(serial) {
+    let jpeg, brightness;
     try {
-      const { jpeg, brightness } = await this.shrink(await this.printers.cameraFrame(serial));
-      if (brightness < 18) return { empty: false, reason: "It's too dark to see the bed." };
-      return await this.bedCheck(jpeg, "confirm", this.context(serial));
+      ({ jpeg, brightness } = await this.shrink(await this.printers.cameraFrame(serial)));
     } catch {
       return { empty: false, reason: "The camera couldn't get a photo of the bed." };
+    }
+    if (brightness < 18) return { empty: false, reason: "It's too dark to see the bed.", jpeg };
+    try {
+      const result = await this.bedCheck(jpeg, "confirm", this.context(serial));
+      return { ...result, jpeg };
+    } catch {
+      return { empty: false, reason: "The camera couldn't check the bed right now.", jpeg };
     }
   }
   async lookAtBed(serial, last) {
