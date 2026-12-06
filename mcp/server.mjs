@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -14,6 +15,9 @@ import { z } from "zod";
 const BASE = (process.env.SPOOLSIDE_URL || "https://spoolside.shelbyklein.com").replace(/\/$/, "");
 const keyFile = path.join(os.homedir(), ".config", "spoolside", "api-key");
 const KEY = process.env.SPOOLSIDE_API_KEY || (fs.existsSync(keyFile) ? fs.readFileSync(keyFile, "utf8").trim() : "");
+const EMBEDDED = process.env.SPOOLSIDE_EMBEDDED === "1";
+const PHOTO_DIR = process.env.SPOOLSIDE_IMAGE_DIR || "/tmp/spoolside-camera";
+const MAX_PHOTOS = 40;
 
 export async function api(route, { method = "GET", body, raw = false } = {}) {
   if (!KEY) throw Error(`No Spoolside API key. Put one in ${keyFile} or SPOOLSIDE_API_KEY.`);
@@ -36,6 +40,37 @@ const jobName = (job = "") => job.replace(/^spoolside_/, "").replace(/(\.gcode)?
 const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 const failure = (e) => ({ isError: true, content: [{ type: "text", text: e.message }] });
 const tool = (fn) => async (args) => { try { return await fn(args || {}); } catch (e) { return failure(e); } };
+
+// Saves a camera JPEG to a private local folder so chat clients like Chatterbox can show it inline by path.
+export function savePhoto(printerName, jpeg, { dir = PHOTO_DIR, embedded = EMBEDDED, kind = "bed", max = MAX_PHOTOS } = {}) {
+  if (embedded || !Buffer.isBuffer(jpeg) || !jpeg.length) return null;
+  const slug = String(printerName || "printer").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "printer";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const file = path.join(dir, `${stamp}-${slug}-${kind}-${randomBytes(2).toString("hex")}.jpg`);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, jpeg, { mode: 0o600 });
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".jpg")).sort();
+    for (const old of files.slice(0, Math.max(0, files.length - max))) fs.rmSync(path.join(dir, old), { force: true });
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+export function bedHoldResult(printerName, reason, jpeg, { dir = PHOTO_DIR, embedded = EMBEDDED } = {}) {
+  if (Buffer.isBuffer(jpeg) && jpeg.length) {
+    const saved = savePhoto(printerName, jpeg, { dir, embedded, kind: "bed" });
+    const show = saved ? ` Bed photo saved to ${saved}. Show it to Shelby in your reply using ![${printerName} bed](${saved}), and ask` : " Ask";
+    return {
+      content: [
+        { type: "image", data: jpeg.toString("base64"), mimeType: "image/jpeg" },
+        { type: "text", text: `Not started. ${reason}${show} Shelby to clear the bed, or to confirm it's clear (then call start_print again with bed_is_clear: true).` },
+      ],
+    };
+  }
+  return failure(Error(`Not started. ${reason} Ask Shelby to clear the bed, or to confirm it's clear (then call start_print again with bed_is_clear: true).`));
+}
 
 // Printers can be named loosely: "membrane", "AMS 3" or the serial.
 async function machines() {
@@ -85,7 +120,8 @@ const server = new McpServer({ name: "spoolside", version: "0.1.0" }, {
   instructions:
     "Spoolside runs Shelby's Bambu Lab A1 mini print farm (AMS 2, AMS 3, Conductive, Desk, Membrane) and PlayCase order printing. " +
     "Start with `printers` for the state of the farm. Prints you start go through Spoolside's camera bed check; if it holds a start, " +
-    "tell Shelby what the camera saw and only pass bed_is_clear: true after Shelby says the bed is clear. Never stop a print without being asked.",
+    "always show Shelby the bed photo it returns (using the markdown image path provided) along with what the camera saw, " +
+    "and only pass bed_is_clear: true after Shelby says the bed is clear. Never stop a print without being asked.",
 });
 
 server.registerTool("printers", {
@@ -110,18 +146,26 @@ server.registerTool("camera", {
 }, tool(async ({ printer: name }) => {
   const m = await printer(name);
   const jpeg = await api(`/api/printers/${encodeURIComponent(m.id)}/camera.jpg?t=${Date.now()}`, { raw: true });
-  return { content: [{ type: "image", data: jpeg.toString("base64"), mimeType: "image/jpeg" }, { type: "text", text: `${m.name} · ${m.state}${m.job ? ` · ${jobName(m.job)}` : ""}` }] };
+  const saved = savePhoto(m.name, jpeg, { kind: "camera" });
+  const show = saved ? `\nPhoto saved to ${saved}. Include ![${m.name}](${saved}) in your reply so Shelby can see it.` : "";
+  return { content: [{ type: "image", data: jpeg.toString("base64"), mimeType: "image/jpeg" }, { type: "text", text: `${m.name} · ${m.state}${m.job ? ` · ${jobName(m.job)}` : ""}${show}` }] };
 }));
 
 server.registerTool("check_bed", {
   title: "Check the bed",
-  description: "Asks Spoolside's camera check whether a printer's build plate is clear (the same check that runs before every start).",
+  description: "Asks Spoolside's camera check whether a printer's build plate is clear (the same check that runs before every start), and returns the bed photo.",
   inputSchema: { printer: z.string() },
   annotations: { readOnlyHint: true },
 }, tool(async ({ printer: name }) => {
   const m = await printer(name);
   const bed = await api(`/api/printers/${encodeURIComponent(m.id)}/bed-check`);
-  return text(`${m.name}: ${bed.empty ? "the bed looks clear" : "not clear"}. ${bed.reason}`);
+  let jpeg = typeof bed.image === "string" && bed.image ? Buffer.from(bed.image, "base64") : null;
+  if (!jpeg && !bed.empty) jpeg = await api(`/api/printers/${encodeURIComponent(m.id)}/camera.jpg?t=${Date.now()}`, { raw: true }).catch(() => null);
+  const summary = `${m.name}: ${bed.empty ? "the bed looks clear" : "not clear"}. ${bed.reason}`;
+  if (!jpeg) return text(summary);
+  const saved = savePhoto(m.name, jpeg, { kind: "bed" });
+  const show = saved ? `\nBed photo saved to ${saved}. Include ![${m.name} bed](${saved}) in your reply so Shelby can see it.` : "";
+  return { content: [{ type: "image", data: jpeg.toString("base64"), mimeType: "image/jpeg" }, { type: "text", text: summary + show }] };
 }));
 
 server.registerTool("print_queue", {
@@ -171,7 +215,7 @@ server.registerTool("library", {
 
 server.registerTool("start_print", {
   title: "Start a print",
-  description: "Start a sliced print from the library, or the printer's last print again (file: \"last\"). Spoolside checks the bed with the camera first and refuses if anything is on it.",
+  description: "Start a sliced print from the library, or the printer's last print again (file: \"last\"). Spoolside checks the bed with the camera first and holds the start with a photo of the bed if it isn't sure the bed is clear.",
   inputSchema: {
     printer: z.string(),
     file: z.string().describe("Library id from `library`, or \"last\" to print the printer's last job again"),
@@ -197,7 +241,11 @@ server.registerTool("start_print", {
       body: { ...(again ? {} : { fileId: file }), plate: chosen.index, amsMapping, useAms, bedLevelling: bed_leveling, bedClear: bed_is_clear },
     });
   } catch (e) {
-    if (e.data?.bed) return failure(Error(`Not started. ${e.message} Ask Shelby to clear the bed, or to confirm it's clear (then call again with bed_is_clear: true).`));
+    if (e.data?.bed) {
+      let jpeg = typeof e.data.image === "string" && e.data.image ? Buffer.from(e.data.image, "base64") : null;
+      if (!jpeg) jpeg = await api(`/api/printers/${encodeURIComponent(m.id)}/camera.jpg?t=${Date.now()}`, { raw: true }).catch(() => null);
+      return bedHoldResult(m.name, e.message, jpeg);
+    }
     throw e;
   }
   return text(`Started ${source.name}${source.plates.length > 1 ? ` plate ${chosen.index}` : ""} on ${m.name}${useAms ? ` (AMS slots ${amsMapping.map((s) => s + 1).join(", ")})` : " from the external spool"}.`);

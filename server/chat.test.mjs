@@ -48,6 +48,7 @@ test("a message runs Claude on the subscription with only the Spoolside tools, a
     assert.equal(options.env.CLAUDE_CODE_OAUTH_TOKEN, "oat-token");
     assert.equal(options.env.ANTHROPIC_API_KEY, undefined, "an API key would bill the API instead of the subscription");
     assert.match(options.mcpServers.spoolside.env.SPOOLSIDE_API_KEY, /^sps_/);
+    assert.equal(options.mcpServers.spoolside.env.SPOOLSIDE_EMBEDDED, "1");
     assert.equal(options.resume, undefined);
     const view = s.chat.view();
     assert.equal(view.running, false);

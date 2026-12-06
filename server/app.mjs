@@ -263,7 +263,7 @@ export function createApp({
     try {await notifications.test(req.params.id);res.json({ok:true});}
     catch(e){res.status(400).json({error:e.message});}
   });
-  const fail = (res, e) => res.status(e.status || 400).json({ error: e.message, ...(e.bed ? { bed: true } : {}) });
+  const fail = (res, e) => res.status(e.status || 400).json({ error: e.message, ...(e.bed ? { bed: true } : {}), ...(e.image ? { image: e.image } : {}) });
   app.get("/api/designfiles",(_req,res)=>res.json(assets?.designs() || []));
   app.post("/api/designfiles",express.raw({type:"application/octet-stream",limit:"150mb"}),(req,res)=>{try{if(!assets)return res.sendStatus(503);res.json(assets.addDesign(JSON.parse(decodeURIComponent(String(req.get("x-design")||"{}"))),req.body));}catch(e){fail(res,e);}});
   app.get("/api/designfiles/:id/download",(req,res)=>{try{const file=assets.designFile(req.params.id);res.download(file.path,file.meta.name);}catch(e){fail(res,e);}});
@@ -620,10 +620,17 @@ export function createApp({
   // Before a print you start by hand, the camera checks the bed. `bedClear: true` is "Start anyway".
   const ensureBedClear = async (serial, bedClear) => {
     if (bedClear === true) return;
-    const bedError = (message) => Object.assign(Error(message), { status: 409, bed: true });
-    if (!dispatcher?.bedCheck) throw bedError("The camera can't check the bed, so confirm it's clear yourself.");
+    const bedError = (message, jpeg) => Object.assign(Error(message), {
+      status: 409,
+      bed: true,
+      ...(Buffer.isBuffer(jpeg) ? { image: jpeg.toString("base64") } : {}),
+    });
+    if (!dispatcher?.bedCheck) {
+      const frame = await printers?.cameraFrame?.(String(serial)).catch(() => null);
+      throw bedError("The camera can't check the bed, so confirm it's clear yourself.", frame);
+    }
     const bed = await dispatcher.checkBedNow(String(serial));
-    if (!bed.empty) throw bedError(`The camera sees something on the bed: ${bed.reason}`);
+    if (!bed.empty) throw bedError(`The camera sees something on the bed: ${bed.reason}`, bed.jpeg);
   };
   // Prints you start in the app go straight through; the photo from just before is judged afterwards and you're
   // warned if the camera doubted it. Starts from API keys (Claude, Codex, plugins) are still held until the bed
@@ -658,7 +665,8 @@ export function createApp({
   app.get("/api/printers/:id/bed-check", async (req, res) => {
     try {
       if (!dispatcher?.bedCheck) return res.status(503).json({ error: "Camera checks need the vision key" });
-      res.json(await dispatcher.checkBedNow(req.params.id));
+      const { empty, reason, jpeg } = await dispatcher.checkBedNow(req.params.id);
+      res.json({ empty, reason, ...(Buffer.isBuffer(jpeg) ? { image: jpeg.toString("base64") } : {}) });
     } catch (e) {
       fail(res, e);
     }

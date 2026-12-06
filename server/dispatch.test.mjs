@@ -460,3 +460,32 @@ test("a print sent from an order that never starts stops holding the printer and
     s.done();
   }
 });
+
+test("checkBedNow returns the camera jpeg when the bed isn't clear, is too dark, or the vision check fails", async () => {
+  const s = setup({ bed: { empty: false, reason: "A part is on the plate." } });
+  try {
+    const held = await s.d.checkBedNow("P1");
+    assert.equal(held.empty, false);
+    assert.equal(held.reason, "A part is on the plate.");
+    assert.deepEqual(held.jpeg, Buffer.from("jpg"));
+    // Vision API error still returns the captured jpeg so the user can look.
+    s.d.bedCheck = async () => { throw Error("vision down"); };
+    const visionErr = await s.d.checkBedNow("P1");
+    assert.equal(visionErr.empty, false);
+    assert.match(visionErr.reason, /couldn't check/);
+    assert.deepEqual(visionErr.jpeg, Buffer.from("jpg"));
+    // Dark photo also returns the jpeg.
+    s.d.shrink = async (jpeg) => ({ jpeg, brightness: 5 });
+    const dark = await s.d.checkBedNow("P1");
+    assert.equal(dark.empty, false);
+    assert.match(dark.reason, /too dark/i);
+    assert.deepEqual(dark.jpeg, Buffer.from("jpg"));
+    // Camera capture error has no jpeg.
+    s.d.printers.cameraFrame = async () => { throw Error("offline"); };
+    const camErr = await s.d.checkBedNow("P1");
+    assert.equal(camErr.empty, false);
+    assert.equal(camErr.jpeg, undefined);
+  } finally {
+    s.done();
+  }
+});
