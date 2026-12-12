@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { findPrinter, defaultMapping, savePhoto, bedHoldResult } from "./server.mjs";
@@ -84,7 +85,7 @@ test("start_print returns the bed photo when Spoolside holds a print on a bed ch
   const port = httpServer.address().port;
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [new URL("./server.mjs", import.meta.url).pathname],
+    args: [fileURLToPath(new URL("./server.mjs", import.meta.url))],
     env: { ...process.env, SPOOLSIDE_URL: `http://127.0.0.1:${port}`, SPOOLSIDE_API_KEY: "sps_test", SPOOLSIDE_IMAGE_DIR: dir, SPOOLSIDE_EMBEDDED: "" },
   });
   const client = new Client({ name: "test", version: "0.1.0" });

@@ -26,3 +26,28 @@ test("a paused print says why: a pause in the file, or the printer's own code", 
   assert.match(v.pauseReason, /a pause in the file/);
   assert.equal(printerView({ serial: "S", name: "AMS 3" }, { connected: true, seen: now, data: { gcode_state: "RUNNING" } }, now).pauseReason, null);
 });
+
+test("transparent spools (alpha < FF, including Bambu's 00000000 generic clear) are flagged as transparent", () => {
+  const now = Date.now();
+  const v = printerView({ serial: "S", name: "AMS 2" }, {
+    connected: true,
+    seen: now,
+    data: {
+      gcode_state: "IDLE",
+      ams: { ams: [{ tray: [
+        { id: "0", tray_type: "PETG", tray_color: "00000000" },
+        { id: "1", tray_type: "PETG", tray_color: "FFFFFF80" },
+        { id: "2", tray_type: "PETG", tray_color: "E05028FF" },
+      ] }] },
+      vt_tray: { tray_type: "TPU", tray_color: "00000000" },
+    },
+  }, now);
+  assert.equal(v.trays[0].color, "");
+  assert.equal(v.trays[0].transparent, true);
+  assert.equal(v.trays[1].color, "#FFFFFF");
+  assert.equal(v.trays[1].transparent, true);
+  assert.equal(v.trays[2].color, "#E05028");
+  assert.equal(v.trays[2].transparent, false);
+  assert.equal(v.external.color, "");
+  assert.equal(v.external.transparent, true);
+});

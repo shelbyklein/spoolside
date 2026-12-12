@@ -165,3 +165,39 @@ test('a free printer offers the next order piece; Not now and the automatic prin
   await page.unrouteAll({ behavior: "wait" });
   await context.close();
 });
+
+test('PlayPad storage plate (PETG) picks the printer with transparent PETG and pre-selects its slot', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const now = new Date().toISOString();
+  const machines = [
+    { id: 'desk', name: 'Desk', state: 'Ready', rawState: 'IDLE', job: '', progress: 0, remaining: '—', material: '', seen: now, stale: false, connected: true, hasAms: true, trays: [{ slot: 0, type: 'PETG', color: '#E05028', transparent: false, name: 'PETG' }] },
+    { id: 'ams2', name: 'AMS 2', state: 'Ready', rawState: 'IDLE', job: '', progress: 0, remaining: '—', material: '', seen: now, stale: false, connected: true, hasAms: true, trays: [{ slot: 0, type: 'PETG', color: '', transparent: true, name: 'PETG' }, { slot: 1, type: 'TPU-AMS', color: '#5898DD', name: 'TPU for AMS' }] },
+  ];
+  const plan = [{
+    key: '0:product', label: 'PlayPad', done: false,
+    pieces: [{ assetId: 'cap', name: 'PlayPad cap - Without logo', needed: 1, done: 0, plates: [{ fileId: 'f-cap', fileName: 'PlayPad cap - Without logo - PETG', plate: 1 }] }],
+    next: { assetId: 'cap', name: 'PlayPad cap - Without logo', fileId: 'f-cap', fileName: 'PlayPad cap - Without logo - PETG', plate: 1 },
+  }];
+  const order = { id: 'o-pad', number: '#10950', placed: 'Dec 12, 2026', commercial: 'processing', refundReview: false, items: [{ id: 'i1', name: 'PlayPad', variant: 'Color: Grey', quantity: 1, recipe: [], phone: '', colorway: 'Grey', parts: [] }], assembled: false, packed: false, shipped: false, tracking: '', note: '', printPlan: plan };
+  const state = { revision: 1, orders: [order], printQueue: [{ orderId: order.id, group: plan[0], blocked: null, missing: [] }], jobs: [], spools: [], machines, lastSync: now, syncError: null };
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://spoolside.shelbyklein.com/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/workspace') return route.fulfill({ json: state });
+    if (url.pathname === '/api/library') return route.fulfill({ json: [{ id: 'f-cap', name: 'PlayPad cap - Without logo - PETG', size: 1, created: now, plates: [{ index: 1, minutes: 21, grams: 6.57, filaments: [{ id: 1, type: 'PETG', color: '#8C8C90' }] }] }] });
+    if (url.pathname.endsWith('.jpg') || url.pathname.endsWith('.png')) return route.fulfill({ contentType: 'image/png', body: pixel });
+    if (url.pathname === '/api/watches') return route.fulfill({ json: { vision: false, watches: [] } });
+    if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, json: {} });
+    return route.fulfill({ response: await route.fetch({ url: 'http://127.0.0.1:4173' + url.pathname + url.search }) });
+  });
+  await page.goto('https://spoolside.shelbyklein.com/queue');
+  await page.getByRole('button', { name: 'Print PlayPad', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Print PlayPad for #10950' });
+  await expect(dialog.getByLabel('Printer')).toHaveValue('ams2');
+  await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('0');
+  await expect(dialog.getByLabel('AMS slot for filament 1').locator('option[value="0"]')).toContainText('transparent');
+  await expect(dialog.getByRole('button', { name: 'Start print on AMS 2' })).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
+  await context.close();
+});

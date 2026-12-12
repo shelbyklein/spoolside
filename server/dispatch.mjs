@@ -59,7 +59,8 @@ export class Dispatcher {
   candidate(view, taken, orderId) {
     const trays = (view.trays || []).filter((t) => t.materialId === MATERIAL && t.color);
     // Every loaded spool, for plates sliced in their own colours: AMS slots, and the external spool (254).
-    const spools = [...(view.trays || []).filter((t) => t.type && t.color), ...(view.external?.type && view.external?.color ? [{ ...view.external, slot: 254 }] : [])];
+    // Transparent/clear spools report alpha 00 (no RGB colour), so keep any loaded spool with a type.
+    const spools = [...(view.trays || []).filter((t) => t.type), ...(view.external?.type ? [{ ...view.external, slot: 254 }] : [])];
     const work = this.plans()
       .filter(({ order }) => (!orderId || order.id === orderId) && String(order.commercial).toLowerCase() === "processing" && !order.refundReview && !order.sourceReview && !order.assembled)
       .sort((a, b) => orderNumber(a.order) - orderNumber(b.order));
@@ -87,11 +88,20 @@ export class Dispatcher {
             const best = matching.map((t) => ({ t, off: deltaE(t.color, target) })).sort((a, b) => a.off - b.off)[0];
             return offer({ colorway, slot: best.t.slot, mapping: Array.from({ length: slots }, () => best.t.slot), useAms: true });
           }
-          // Sliced in its own colours (a PETG cap, a Filaflex membrane). A print set to one printer only goes
-          // there and needs just the material; otherwise each filament needs a loaded spool of the same
-          // material in the same colour family.
+          // Sliced in its own colours (a PETG cap/storage plate, a Filaflex membrane). A print set to one printer
+          // only goes there and needs just the material; otherwise each filament needs a loaded spool of the same
+          // material in the same colour family, or a transparent/clear spool when sliced in a neutral grey/white
+          // clear placeholder (such as Orca's #8C8C90 PETG).
           if (file.printer && file.printer !== view.id) continue;
-          const pick = (f) => spools.find((t) => t.type.toUpperCase() === f.type.toUpperCase() && (file.printer || !f.color || colorFamily(t.color) === colorFamily(f.color)));
+          const clearPlaceholder = (hex) => !hex || colorFamily(hex) === "grey" || colorFamily(hex) === "white";
+          const isClearSpool = (t) => !t.color || (!!t.transparent && clearPlaceholder(t.color));
+          const pick = (f) => spools.find((t) =>
+            t.type.toUpperCase() === f.type.toUpperCase() && (
+              file.printer
+              || !f.color
+              || (t.color && colorFamily(t.color) === colorFamily(f.color))
+              || (isClearSpool(t) && clearPlaceholder(f.color))
+            ));
           const picks = plate.filaments.map(pick);
           if (picks.some((t) => !t)) continue;
           const external = picks.every((t) => t.slot === 254);
@@ -136,7 +146,7 @@ export class Dispatcher {
         if (this.auto && !this.snoozed.has(serial) && (await this.tryAuto(serial, this.offers.get(serial)))) continue;
         const hour = Number(new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"}).format(this.now()));
         if (hour >= 9 && hour < 23 && this.prompted.get(serial) !== offer.id && !this.snoozed.has(serial)) {
-          this.notifications?.broadcast({ id: `offer:${offer.id}`, kind:"printOpportunity", title: `${offer.printerName} is free`, body: `Print the ${offer.pieceName} for ${offer.orderNumber} (${offer.colorway})?`, url: "/" });
+          this.notifications?.broadcast({ id: `offer:${offer.id}`, kind:"printOpportunity", title: `${offer.printerName} is free`, body: `Print the ${offer.pieceName} for ${offer.orderNumber}${offer.colorway ? ` (${offer.colorway})` : ""}?`, url: "/" });
           this.prompted.set(serial, offer.id);
         }
       }
@@ -335,7 +345,7 @@ export class Dispatcher {
       return block(e.message);
     }
     this.offers.delete(serial);
-    this.notifications?.broadcast({ id: `auto:${offer.id}`, title: `Started on ${offer.printerName}`, body: `${offer.pieceName} for ${offer.orderNumber} (${offer.colorway}). The bed looked empty.`, url: "/printers" });
+    this.notifications?.broadcast({ id: `auto:${offer.id}`, title: `Started on ${offer.printerName}`, body: `${offer.pieceName} for ${offer.orderNumber}${offer.colorway ? ` (${offer.colorway})` : ""}. The bed looked empty.`, url: "/printers" });
     return true;
   }
   async start(offer) {

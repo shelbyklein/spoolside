@@ -17,8 +17,8 @@ export type Machine = {
   error?: string | null;
   pauseReason?: string | null;
   rawState?: string | null;
-  trays?: { slot: number; type: string; color: string; name?: string; remain?: number | null; grams?: number | null; materialId?: string | null }[];
-  external?: { type: string; color: string; name?: string } | null;
+  trays?: { slot: number; type: string; color: string; transparent?: boolean; name?: string; remain?: number | null; grams?: number | null; materialId?: string | null }[];
+  external?: { type: string; color: string; transparent?: boolean; name?: string } | null;
   feeding?: number | null;
   hasAms?: boolean;
   layer?: number | null;

@@ -9,7 +9,7 @@ import type { BedWarning } from "./BedCheck";
 import { NeedIcon, NeedPhoto, NeedRow } from "./NeedsYou";
 
 // Shared with the server's print offers, so both agree on which spool is the order's color.
-import { COLORWAYS, colorwayName, deltaE, matchesColorway } from "../server/colorway.mjs";
+import { COLORWAYS, colorFamily, colorwayName, deltaE, matchesColorway } from "../server/colorway.mjs";
 import { failure, type Notify } from "./Toast";
 const idle = (m: Machine) => !!m.connected && !m.stale && ["IDLE", "FINISH", "FAILED"].includes(m.rawState || "");
 export const colorwayOf = (order: Order) => order.items.find((i) => i.colorway)?.colorway || "";
@@ -18,6 +18,20 @@ const groupTitle = (g: PrintGroup) => `Print ${g.label}`;
 const family = (t: string) => t.replace(/-AMS$/i, "").split(/[\s-]/)[0].toUpperCase();
 const WRONG_MATERIAL = 1e6;
 const WRONG_COLOR = 1e3; // more than any real colour difference
+const clearPlaceholder = (hex?: string) => !hex || colorFamily(hex) === "grey" || colorFamily(hex) === "white";
+const isClearSpool = (t: { color?: string; transparent?: boolean }) => !t.color || (!!t.transparent && clearPlaceholder(t.color));
+function closestTrayForFilament(m: Machine, f: { type: string; color?: string }, pinned = false) {
+  const loaded = (m.trays || []).filter((t) => t.type);
+  const off = (t: { type: string; color: string; transparent?: boolean }) => {
+    const wrongMat = family(t.type) !== family(f.type) ? WRONG_MATERIAL : 0;
+    if (pinned || !f.color) return wrongMat;
+    if (isClearSpool(t) && clearPlaceholder(f.color)) return wrongMat;
+    if (t.color && colorFamily(t.color) === colorFamily(f.color)) return wrongMat + deltaE(t.color, f.color);
+    return wrongMat + WRONG_COLOR + (t.color ? deltaE(t.color, f.color) : 100);
+  };
+  return loaded.map((t) => ({ tray: t, off: off(t) })).sort((a, b) => a.off - b.off)[0] || null;
+}
+
 // The best loaded AMS slot for an order's colorway, with how far off it is. A spool that doesn't read as the
 // colorway (grey for a green order) ranks behind every one that does; a spool of another material (PLA when
 // the plate is TPU) ranks behind everything.
@@ -61,15 +75,22 @@ export function OrderPrintButtons({ order, onPrint, onTick }: { order: Order; on
 export function OrderPrintDialog({ order, group, machines, onClose, onSent, notify, printer: suggested }: { order: Order; group: PrintGroup; machines: Machine[]; onClose: () => void; onSent: () => void; notify: Notify; printer?: string }) {
   const next = group.next!;
   const { files } = useLibrary();
-  const plate = files?.find((f) => f.id === next.fileId)?.plates.find((p) => p.index === next.plate);
-  // Only AMS-TPU plates print in the order's colour; a membrane or PLA cap keeps the colours it's sliced with.
+  const file = files?.find((f) => f.id === next.fileId);
+  const plate = file?.plates.find((p) => p.index === next.plate);
+  // Only AMS-TPU plates print in the order's colour; a membrane or PETG/PLA cap keeps the colours it's sliced with.
   const ordered = !plate?.filaments.length || plate.filaments.every((f) => /^TPU-AMS$/i.test(f.type));
   const colorway = ordered ? colorwayOf(order) : "", target = COLORWAYS[colorwayName(colorway)] || "";
   const material = plate?.filaments[0]?.type || "";
-  // Idle printers, best color match first.
+  // Idle printers, best color/material match first.
   const ranked = useMemo(
-    () => machines.filter(idle).map((m) => ({ m, best: target ? closestTray(m, colorway, material) : null })).sort((a, b) => (a.best?.off ?? Infinity) - (b.best?.off ?? Infinity)),
-    [machines, target, material],
+    () => machines.filter(idle).map((m) => {
+      const best = ordered
+        ? (target ? closestTray(m, colorway, material) : null)
+        : (plate?.filaments[0] ? closestTrayForFilament(m, plate.filaments[0], file?.printer === m.id) : null);
+      const pinBonus = file?.printer && file.printer === m.id ? -1e9 : 0;
+      return { m, best, score: pinBonus + (best?.off ?? Infinity) };
+    }).sort((a, b) => a.score - b.score),
+    [machines, ordered, target, colorway, material, plate, file?.printer],
   );
   const [printerId, setPrinterId] = useState(suggested || "");
   // Pick the best printer once the plate's material is known, unless you've chosen one (or an offer did).
@@ -82,14 +103,25 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   const [mapping, setMapping] = useState<number[]>([]);
   const [level, setLevel] = useState(true), [checkBed, setCheckBed] = useState(true), [held, setHeld] = useState<string | null>(null), [sending, setSending] = useState(false);
   const useAms = trays.length > 0;
-  // Every filament on the plate prints in the order's colorway: the closest loaded spool.
+  // Pre-select the matching AMS slot for each filament on the plate.
   useEffect(() => {
     if (!plate || !printer) return;
     const slots = Math.max(0, ...plate.filaments.map((f) => f.id));
-    const pick = target ? closestTray(printer, colorway, material)?.tray.slot ?? -1 : -1;
-    setMapping(Array.from({ length: slots }, () => pick));
-  }, [plate, printerId]);
-  const match = printer && target ? closestTray(printer, colorway, material) : null;
+    if (ordered) {
+      const pick = target ? closestTray(printer, colorway, material)?.tray.slot ?? -1 : -1;
+      setMapping(Array.from({ length: slots }, () => pick));
+      return;
+    }
+    const nextMap = Array(slots).fill(-1);
+    for (const f of plate.filaments) {
+      const hit = closestTrayForFilament(printer, f, file?.printer === printer.id);
+      if (hit) nextMap[f.id - 1] = hit.tray.slot;
+    }
+    setMapping(nextMap);
+  }, [plate, printerId, ordered, file?.printer]);
+  const match = printer
+    ? (ordered ? (target ? closestTray(printer, colorway, material) : null) : (plate?.filaments[0] ? closestTrayForFilament(printer, plate.filaments[0], file?.printer === printer.id) : null))
+    : null;
   const send = async (anyway = false) => {
     setSending(true);
     setHeld(null);
@@ -129,7 +161,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
               Printer
               <select value={printerId} onChange={(e) => { setPicked(true); setPrinterId(e.target.value); }}>
                 {ranked.map(({ m, best }) => (
-                  <option key={m.id} value={m.id}>{m.name}{best ? ` · slot ${best.tray.slot + 1}${best.off >= WRONG_MATERIAL ? ` (no ${family(material)} loaded)` : best.off >= WRONG_COLOR ? ` (no ${colorway.toLowerCase()} loaded)` : ""}` : " · external spool"}</option>
+                  <option key={m.id} value={m.id}>{m.name}{best ? ` · slot ${best.tray.slot + 1}${best.off >= WRONG_MATERIAL ? ` (no ${family(material)} loaded)` : best.off >= WRONG_COLOR ? (colorway ? ` (no ${colorway.toLowerCase()} loaded)` : " (different color)") : ""}` : " · external spool"}</option>
                 ))}
               </select>
             </label>
@@ -138,7 +170,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
                 <span>Spool for {f.type.replace(/-AMS$/i, "")} <span className="color-dot" style={{ background: trays.find((t) => t.slot === mapping[f.id - 1])?.color || "transparent" }} /></span>
                 <select aria-label={`AMS slot for filament ${f.id}`} value={mapping[f.id - 1] ?? -1} onChange={(e) => setMapping(mapping.map((v, i) => (i === f.id - 1 ? Number(e.target.value) : v)))}>
                   <option value={-1} disabled>Choose slot</option>
-                  {trays.map((t) => <option key={t.slot} value={t.slot}>Slot {t.slot + 1} · {t.type.replace(/-AMS$/i, "")}</option>)}
+                  {trays.map((t) => <option key={t.slot} value={t.slot}>Slot {t.slot + 1} · {t.type.replace(/-AMS$/i, "")}{t.transparent || !t.color ? " (transparent)" : ""}</option>)}
                 </select>
               </label>
             ))}
@@ -155,7 +187,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
               </>;
             })()}
             {useAms && match && match.off >= WRONG_MATERIAL && <p className="order-print-warn">{printer?.name} has no {family(material)} loaded. This plate is sliced for {family(material)}.</p>}
-            {useAms && match && match.off >= WRONG_COLOR && match.off < WRONG_MATERIAL && <p className="order-print-warn">No {colorway.toLowerCase()} spool is loaded in {printer?.name}. Check the slot before printing.</p>}
+            {useAms && match && match.off >= WRONG_COLOR && match.off < WRONG_MATERIAL && <p className="order-print-warn">{colorway ? `No ${colorway.toLowerCase()} spool is loaded in ${printer?.name}.` : `Check the loaded spool color in ${printer?.name}.`} Check the slot before printing.</p>}
             <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
             <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
             <button className="primary" disabled={sending || !plate || (useAms && mapping.some((m) => m < 0))} onClick={() => send()}>
