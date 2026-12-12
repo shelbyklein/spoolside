@@ -82,9 +82,31 @@ test("plates sliced in their own colours print only on a loaded spool of the sam
   const grey = [{ slot: 0, color: "#939393", type: "PETG", materialId: null }];
   const ok = setup({ plateType: "PETG", plateColor: "#8C8C90", trays: grey });
   try { await ok.d.tick(); const o = ok.d.view().offers[0]; assert.equal(o?.slot, 0); } finally { ok.done(); }
-  for (const trays of [[{ slot: 0, color: "#E05028", type: "PETG", materialId: null }], [{ slot: 0, color: "#939393", type: "PLA", materialId: null }], [{ slot: 1, color: "#ED0000", type: "TPU-AMS", materialId: "bambu-tpu-ams" }]]) {
-    const s = setup({ plateType: "PETG", plateColor: "#8C8C90", trays });
-    try { await s.d.tick(); assert.equal(s.d.view().offers.length, 0, JSON.stringify(trays)); } finally { s.done(); }
+  // Transparent/clear PETG (Bambu reports 00000000 -> empty color, or translucent clear #FFFFFF with transparent: true)
+  // matches a PlayPad storage plate sliced in Orca's neutral grey placeholder (#8C8C90) and auto-prints cleanly.
+  for (const trays of [
+    [{ slot: 0, color: "", transparent: true, type: "PETG", materialId: null }],
+    [{ slot: 0, color: "#FFFFFF", transparent: true, type: "PETG", materialId: null }],
+  ]) {
+    const clear = setup({ plateType: "PETG", plateColor: "#8C8C90", trays });
+    try {
+      clear.d.setAuto(true);
+      await clear.d.tick();
+      assert.equal(clear.started.length, 1, JSON.stringify(trays));
+      assert.deepEqual(clear.started[0][1].amsMapping, [0]);
+      assert.doesNotMatch(clear.pushes.at(-1).body, /\(\)/);
+    } finally { clear.done(); }
+  }
+  // Colored translucent PETG, opaque orange PETG, wrong material, or transparent spool on an opaque black plate do not match.
+  for (const [plateType, plateColor, trays] of [
+    ["PETG", "#8C8C90", [{ slot: 0, color: "#E05028", type: "PETG", materialId: null }]],
+    ["PETG", "#8C8C90", [{ slot: 0, color: "#E05028", transparent: true, type: "PETG", materialId: null }]],
+    ["PETG", "#8C8C90", [{ slot: 0, color: "#939393", type: "PLA", materialId: null }]],
+    ["PETG", "#8C8C90", [{ slot: 1, color: "#ED0000", type: "TPU-AMS", materialId: "bambu-tpu-ams" }]],
+    ["PLA", "#191919", [{ slot: 0, color: "", transparent: true, type: "PLA", materialId: null }]],
+  ]) {
+    const s = setup({ plateType, plateColor, trays });
+    try { await s.d.tick(); assert.equal(s.d.view().offers.length, 0, JSON.stringify({ plateType, plateColor, trays })); } finally { s.done(); }
   }
 });
 

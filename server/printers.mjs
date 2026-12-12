@@ -8,8 +8,9 @@ export function mergeTelemetry(prior, update) {
 }
 // Bambu filament codes (from the spool's RFID tag) for the materials Spoolside restocks.
 const MATERIALS = { GFU02: "bambu-tpu-ams" };
-// Bambu colors are RRGGBBAA; a zero alpha means no color was set.
+// Bambu colors are RRGGBBAA; a zero alpha means no color was set (or transparent filament).
 const trayColor = (c) => (c && c.length >= 6 && c.slice(6, 8) !== "00" ? "#" + c.slice(0, 6) : "");
+const trayTransparent = (c) => !!c && c.length >= 8 && parseInt(c.slice(6, 8), 16) < 255;
 // Bambu reports why a print stopped moving as print_error, shown in its wiki and apps as "0300-8013".
 export const errorCode = (n) => (Number(n) ? (Number(n) >>> 0).toString(16).toUpperCase().padStart(8, "0").replace(/^(.{4})/, "$1-") : null);
 // Why a paused print is paused, in words. A1 minis report a pause in the G-code (M400 U1) the same way as one
@@ -54,13 +55,14 @@ export function printerView(config, record, now = Date.now()) {
       slot: Number(t.id),
       type: t.tray_type || "",
       color: t.tray_type ? trayColor(t.tray_color) : "",
+      transparent: t.tray_type ? trayTransparent(t.tray_color) : false,
       name: t.tray_type ? t.tray_sub_brands || t.tray_type : "",
       // The AMS estimates what's left only for Bambu RFID spools; -1 means unknown.
       remain: t.tray_type && Number(t.remain) >= 0 ? Number(t.remain) : null,
       grams: t.tray_type && Number(t.remain) >= 0 && Number(t.tray_weight) > 0 ? Math.round((Number(t.tray_weight) * Number(t.remain)) / 100) : null,
       materialId: MATERIALS[t.tray_info_idx] || null,
     })),
-    external: data.vt_tray?.tray_type ? { type: data.vt_tray.tray_type, color: trayColor(data.vt_tray.tray_color), name: data.vt_tray.tray_sub_brands || data.vt_tray.tray_type } : null,
+    external: data.vt_tray?.tray_type ? { type: data.vt_tray.tray_type, color: trayColor(data.vt_tray.tray_color), transparent: trayTransparent(data.vt_tray.tray_color), name: data.vt_tray.tray_sub_brands || data.vt_tray.tray_type } : null,
     // Which spool feeds the nozzle: an AMS slot, or 254 for the external spool.
     feeding: data.ams?.tray_now == null ? null : Number(data.ams.tray_now),
     hasAms: Number(data.ams?.ams_exist_bits || 0) > 0,

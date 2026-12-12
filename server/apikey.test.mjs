@@ -5,12 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { scryptSync } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { createApp } from "./app.mjs";
 
 test("API keys sign in /api/ requests without a cookie or origin, and can be revoked", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spoolside-key-"));
   const database = path.join(dir, "db.sqlite");
-  const run = (...args) => execFileSync("node", [new URL("./apikey.mjs", import.meta.url).pathname, ...args], { env: { ...process.env, SPOOLSIDE_DB: database } }).toString().trim();
+  const run = (...args) => execFileSync("node", [fileURLToPath(new URL("./apikey.mjs", import.meta.url)), ...args], { env: { ...process.env, SPOOLSIDE_DB: database } }).toString().trim();
   const salt = "c".repeat(32);
   const calls = [];
   const printers = { snapshot: () => [], control: async (id, action) => calls.push([action, id]) };
