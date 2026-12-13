@@ -129,3 +129,24 @@ test('a PlayPad prints on demand: its body pieces and any part marked to print p
   // A product with no matching assembly is still a line to tick off.
   assert.equal(orderRequirements({ items: [{ id: '1', name: 'Sticker', quantity: 1 }] }, pad, [playpad]).groups[0].kind, 'item');
 });
+
+test('combined plates count both halves only on the chosen line, even with an older active print', async () => {
+  const {plateCredits, groupColor} = await import('./readiness.mjs');
+  const both = [...assets, asset('bottom','Faceplate',{style:'Classic',size:'Standard'})];
+  const pair = {...assembly,components:[...assembly.components,{assetId:'bottom',quantity:1}]};
+  const mixed = {items:['Blue','Green'].map((colorway,id)=>({...order.items[0],id,colorway}))};
+  const plate = {index:1,coverage:[{assetId:'top'},{assetId:'bottom'}]};
+  const lib = [{id:'pair',plates:[plate]}];
+  const plan = orderPrintPlan(mixed,both,[pair],lib);
+  const ids = plateCredits(plan,'1:classic',plate,'top');
+  assert.equal(ids.length,2);
+  assert.deepEqual(plateCredits(plan,'0:classic',plate,'top'),['top','bottom']);
+  const rows = printQueue([{...mixed,number:'#1',id:'o',commercial:'processing',printPlan:plan}],new Set(['o:top','o:bottom']));
+  assert.equal(rows[1].blocked,'Printing now');
+  assert.equal(rows[3].blocked,null);
+  const updated = orderPrintPlan(mixed,both,[pair],lib,Object.fromEntries(ids.map(id=>[id,1])));
+  assert.equal(updated[1].done,false);
+  assert.equal(updated[3].done,true);
+  delete mixed.items[1].colorway;
+  assert.equal(groupColor(mixed,plan[3]),undefined);
+});

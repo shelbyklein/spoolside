@@ -100,16 +100,42 @@ export function orderReadiness(order, assets, assemblies, files) {
   return {status: review.length ? 'review' : missing.length ? 'missing' : 'ready', reasons: [...new Set([...review, ...missing])], required: required.size};
 }
 // The print buttons for an order: each group with its pieces, how many are printed, and the plate to print.
-// `printed` maps assetId -> pieces already printed for this order; they're credited to groups in order.
+// Keep the original ID for the first occurrence so existing prints and watches still
+// count. Later occurrences get independent credits. Old aggregate counts spill over
+// in the same order as before until the checklist is edited.
 export function orderPrintPlan(order, assets, assemblies, files, printed = {}) {
   const { groups } = orderRequirements(order, assets, assemblies), linked = platesFor(files), left = { ...printed };
+  const seen = new Set();
   return groups.map(g => {
     const pieces = g.pieces.map(({ asset, needed }) => {
-      const done = Math.min(needed, left[asset.id] || 0);
-      left[asset.id] = (left[asset.id] || 0) - done;
-      return { assetId: asset.id, name: asset.name, needed, done, plates: linked.get(asset.id) || [] };
+      const creditId = seen.has(asset.id) ? JSON.stringify([asset.id, g.item ?? g.key.split(":")[0], g.key.split(":").slice(1)]) : asset.id;
+      seen.add(asset.id);
+      const legacy = Math.min(needed, left[asset.id] || 0);
+      const done = Math.min(needed, legacy + (creditId === asset.id ? 0 : printed[creditId] || 0));
+      left[asset.id] = (left[asset.id] || 0) - legacy;
+      return { assetId: asset.id, creditId, name: asset.name, needed, done, plates: linked.get(asset.id) || [] };
     });
     const next = pieces.find(p => p.done < p.needed && p.plates.length) || null;
     return { key: g.key, label: g.label, ...(g.kind ? { kind: g.kind } : {}), pieces, done: pieces.every(p => p.done >= p.needed), next: next && { assetId: next.assetId, name: next.name, ...next.plates[0] } };
   });
+}
+
+// A combined plate can make several pieces, but only for the selected order line.
+export function plateCredits(plan, groupKey, plate, target) {
+  const line = groupKey.split(":")[0];
+  const covered = new Set((plate?.coverage || []).map(c => c.assetId));
+  covered.add(target);
+  const ids = new Map();
+  for (const group of plan) {
+    if (group.key.split(":")[0] !== line) continue;
+    for (const p of group.pieces) {
+      if (p.done < p.needed && covered.has(p.assetId) && (!ids.has(p.assetId) || group.key === groupKey))
+        ids.set(p.assetId, p.creditId ?? p.assetId);
+    }
+  }
+  return [...ids.values()];
+}
+
+export function groupColor(order, group) {
+  return order.items[Number(group.key.split(":")[0])]?.colorway;
 }

@@ -1,6 +1,6 @@
 import { Projects } from "./projects.mjs";
 import { splitPlates, inspect3mf } from "./library.mjs";
-import { orderReadiness, orderPrintPlan } from "./readiness.mjs";
+import { orderReadiness, orderPrintPlan, plateCredits } from "./readiness.mjs";
 import { costing, stlVolume } from "./costs.mjs";
 import express from "express";
 import { defaultPrinter } from "./printer-default.mjs";
@@ -811,10 +811,7 @@ export function createApp({
       if (!file) throw Error("That sliced print is no longer in the library");
       checkStart(file.plates, { ...req.body, plate: next.plate });
       const started = await bedGate(req, printer, req.body?.bedClear, `${next.name} for ${order.number}`);
-      // Everything this plate makes that the order still needs gets credited when it comes out fine.
-      const covered = new Set((file.plates.find((p) => p.index === next.plate)?.coverage || []).map((c) => c.assetId));
-      const assetIds = [...new Set(plan.flatMap((g) => g.pieces).filter((p) => covered.has(p.assetId) && p.done < p.needed).map((p) => p.assetId))];
-      const ids = assetIds.length ? assetIds : [next.assetId];
+      const ids = plateCredits(plan, group, file.plates.find(p => p.index === next.plate), next.assetId);
       const taken = reservedPieces(watcher, orderPrints);
       if (ids.some(id => taken.has(`${order.id}:${id}`)) || orderPrints.pending.has(String(printer)))
         throw Object.assign(Error("This piece is already printing."), { status: 409 });
@@ -891,10 +888,13 @@ export function createApp({
     try {
       if (!orderPrints) return res.sendStatus(503);
       const { plan } = planFor(req.params.id);
-      const piece = plan.flatMap((g) => g.pieces).find((p) => p.assetId === req.body?.assetId);
+      const pieces = plan.flatMap(g => g.pieces);
+      const piece = pieces.find(p => p.creditId === req.body?.assetId);
       if (!piece) throw Error("That piece isn't part of this order");
-      const total = plan.flatMap((g) => g.pieces).filter((p) => p.assetId === piece.assetId).reduce((n, p) => n + p.needed, 0);
-      orderPrints.set(req.params.id, piece.assetId, Math.min(total, Math.max(0, Number(req.body?.done) | 0)));
+      // Split legacy totals before editing a single line, preserving the other lines.
+      const related = pieces.filter(p => p.assetId === piece.assetId);
+      const done = Math.min(piece.needed, Math.max(0, Number(req.body?.done) | 0));
+      orderPrints.setLine(req.params.id, related, piece.creditId, done);
       res.json({ printPlan: planFor(req.params.id).plan });
     } catch (e) {
       fail(res, e);

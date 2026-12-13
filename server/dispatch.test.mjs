@@ -511,3 +511,39 @@ test("checkBedNow returns the camera jpeg when the bed isn't clear, is too dark,
     s.done();
   }
 });
+
+test("mixed colours reserve and credit identical parts independently, including reversed completion", async () => {
+  const {orderPrintPlan} = await import("./readiness.mjs");
+  const {printQueue, explainQueue, reservedPieces} = await import("./printqueue.mjs");
+  const s = setup();
+  try {
+    const order = s.orders[2];
+    order.items = ["Blue", "Green"].map((colorway, id) => ({ id, name: "Case only", phone: "iPhone 12", colorway }));
+    const assets = [{id:"case", name:"case", type:"Case", fit:{phone:"iPhone 12"}}];
+    const files = [s.d.library.get("f1")];
+    const plan = () => orderPrintPlan(order, assets, [], files, s.orderPrints.all()[order.id]);
+    s.d.plans = () => [{order, plan:plan()}];
+    const blue = {...s.view, id:"P2", trays:[{...s.view.trays[0],color:"#5898DD"}]};
+    s.d.printers.startPrint = async (serial, opts) => { s.started.push([serial, opts]); };
+    s.d.printers.statuses = () => [blue,s.view].map(view=>({serial:view.id,view}));
+    s.d.setAuto(true);
+    await s.d.tick();
+    assert.deepEqual(s.started.map(([printer,opts])=>[printer,opts.amsMapping]), [["P2",[0]],["P1",[0]]]);
+    const taken = reservedPieces(s.d.watcher,s.orderPrints);
+    assert.equal(taken.size,2);
+    assert.equal(s.d.candidate(s.view,taken),null);
+    order.printPlan = plan();
+    const rows = printQueue([order],taken);
+    explainQueue(rows,[order],files,[blue,s.view],s.d.watcher,s.orderPrints,s.d);
+    assert.deepEqual(rows.map(r=>r.group.activity),["Sending","Sending"]);
+    const green = s.orderPrints.claim("P1");
+    s.orderPrints.add(order.id,green.assetIds,1);
+    assert.deepEqual(plan().map(g=>g.done),[false,true]);
+    s.orderPrints.add(order.id,green.assetIds,-1);
+    assert.deepEqual(plan().map(g=>g.done),[false,false]);
+    s.orderPrints.set(order.id,"case",2);
+    assert.deepEqual(plan().map(g=>g.done),[true,true]);
+    s.orderPrints.setLine(order.id,plan().flatMap(g=>g.pieces),"case",0);
+    assert.deepEqual(plan().map(g=>g.done),[false,true]);
+  } finally { s.done(); }
+});

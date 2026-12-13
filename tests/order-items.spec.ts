@@ -51,3 +51,19 @@ test('a product without a phone is named with its colour', async () => {
   expect(itemLine({ ...(base as object), name: 'PlayPad', colorway: 'Grey' } as never)).toBe('PlayPad · Grey');
   expect(itemLine({ ...(base as object), name: 'PlayCase', phone: 'iPhone 13', colorway: 'Blue' } as never)).toBe('iPhone 13 · Blue');
 });
+
+test('checking a green case saves only the green line of a two-colour order', async ({ page }) => {
+  const { farm, calls } = await mockFarm(page);
+  const order = farm.workspace.orders.find(o => o.id === 'o-5107')!;
+  const items = ['Blue', 'Green'].map((colorway, index) => ({ ...order.items[0], id: String(index), colorway, quantity: 1 }));
+  const printPlan = items.map((_, index) => ({
+    key: index + ':case', label: 'case', done: false, next: null,
+    pieces: [{ assetId: 'case', creditId: index ? 'green-case' : 'case', name: 'Case', needed: 1, done: 0, plates: [] }],
+  }));
+  Object.assign(order, { items, printPlan });
+  await page.goto(LIVE + '/orders');
+  const row = page.getByRole('article', { name: 'Order #5107' });
+  await expect(row.getByLabel('Case · Blue printed')).toBeVisible();
+  await row.getByLabel('Case · Green printed').click();
+  await expect.poll(() => calls.filter(c => c.path.endsWith('/pieces')).map(c => c.body)).toEqual([{assetId:'green-case',done:1}]);
+});

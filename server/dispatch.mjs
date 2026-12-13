@@ -1,3 +1,4 @@
+import { groupColor, plateCredits } from "./readiness.mjs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
@@ -61,18 +62,20 @@ export class Dispatcher {
       .filter(({ order }) => (!orderId || order.id === orderId) && String(order.commercial).toLowerCase() === "processing" && !order.refundReview && !order.sourceReview && !order.assembled)
       .sort((a, b) => orderNumber(a.order) - orderNumber(b.order));
     for (const { order, plan } of work) {
-      const colorway = order.items.find((i) => i.colorway)?.colorway;
       for (const group of plan) {
+        const colorway = groupColor(order, group);
         // Any unprinted piece in the group, not just the first: a cap needn't wait for the membrane.
         for (const piece of group.pieces || []) {
           const at = piece.plates?.[0];
-          if (piece.done >= piece.needed || !at || taken.has(`${order.id}:${piece.assetId}`)) continue;
+          if (piece.done >= piece.needed || !at || taken.has(`${order.id}:${piece.creditId ?? piece.assetId}`)) continue;
           const file = this.library.get(at.fileId), plate = file?.plates.find((p) => p.index === at.plate);
           if (!plate?.filaments.length) continue;
+          const credits = plateCredits(plan, group.key, plate, piece.assetId);
+          if (credits.some(id => taken.has(`${order.id}:${id}`))) continue;
           const offer = (extra) => ({
             id: `${view.id}:${order.id}:${group.key}:${at.fileId}:${at.plate}`,
             printer: view.id, printerName: view.name, orderId: order.id, orderNumber: order.number, group: group.key, groupLabel: group.label,
-            assetId: piece.assetId, pieceName: piece.name, fileId: at.fileId, fileName: at.fileName, plate: at.plate, ...extra,
+            credits, assetId: piece.assetId, pieceName: piece.name, fileId: at.fileId, fileName: at.fileName, plate: at.plate, ...extra,
           });
           const match = plateMatch(view, file, plate, colorway);
           if (match) return offer(match);
@@ -104,7 +107,7 @@ export class Dispatcher {
           else this.held.delete(serial);
         } else this.held.delete(serial);
         if (!offer) { this.prompted.delete(serial); this.offers.delete(serial); if (!free) this.snoozed.delete(serial); continue; }
-        taken.add(`${offer.orderId}:${offer.assetId}`);
+        for (const id of offer.credits) taken.add(`${offer.orderId}:${id}`);
         const prior = this.offers.get(serial);
         const fresh = prior?.id !== offer.id;
         this.offers.set(serial, fresh ? { ...offer, at: this.now() } : prior);
@@ -319,10 +322,14 @@ export class Dispatcher {
     this.unstarted?.delete(offer.printer);
     const file = this.library.get(offer.fileId);
     if (!file) throw Error("Sliced print missing");
-    const covered = new Set((file.plates.find((p) => p.index === offer.plate)?.coverage || []).map((c) => c.assetId));
-    const plan = this.plans().find((p) => p.order.id === offer.orderId)?.plan || [];
-    const assetIds = [...new Set(plan.flatMap((g) => g.pieces).filter((p) => covered.has(p.assetId) && p.done < p.needed).map((p) => p.assetId))];
-    this.orderPrints.sent(offer.printer, { orderId: offer.orderId, orderNumber: offer.orderNumber, assetIds: assetIds.length ? assetIds : [offer.assetId] });
+    const plan = this.plans().find(p => p.order.id === offer.orderId)?.plan || [];
+    const plate = file.plates.find(p => p.index === offer.plate);
+    const assetIds = plateCredits(plan, offer.group, plate, offer.assetId);
+    const taken = this.watcher.inFlight();
+    for (const tag of this.orderPrints.pending.values()) for (const id of tag.assetIds) taken.add(`${tag.orderId}:${id}`);
+    if (!assetIds.length || assetIds.some(id => taken.has(`${offer.orderId}:${id}`)) || this.orderPrints.pending.has(offer.printer))
+      throw Error("Order changed or already printing");
+    this.orderPrints.sent(offer.printer, { orderId: offer.orderId, orderNumber: offer.orderNumber, assetIds });
     const reservation = this.orderPrints.pending.get(offer.printer);
     try {
     await this.printers.startPrint(offer.printer, { localFile: this.library.file(file.id), name: file.name, plate: offer.plate, amsMapping: offer.mapping, useAms: offer.useAms !== false, bedLevelling: true });
