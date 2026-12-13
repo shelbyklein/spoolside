@@ -855,6 +855,22 @@ main[tabindex="-1"]:focus {
     animation: fade-in 0.15s ease-out;
   }
 }
+.detail-panel .dialog-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  row-gap: 4px;
+}
+.detail-panel .detail-back {
+  grid-area: 1 / 1 / 2 / 3;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.detail-panel .dialog-close { grid-area: 1 / 3; }
+.detail-panel .dialog-title { grid-area: 2 / 1; }
+.detail-panel .dialog-head .pill { grid-area: 2 / 2 / 3 / 4; justify-self: start; }
 .detail-panel .dialog-body > p {
   font-size: var(--text-xs);
   margin: 8px 0 24px;
