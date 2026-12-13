@@ -35,6 +35,12 @@ export class Calibrator {
     return this.watcher.db.prepare("SELECT COUNT(*) AS n FROM print_watches WHERE printer=? AND external=0 AND ended_as='finished' AND started>?").get(serial, this.since(serial)).n;
   }
   // Repeats and auto-print don't start anything on a printer that's due or calibrating.
+  // Workspace reads never initialize a printer's calibration counter.
+  displayState(serial) {
+    if (this.running.has(serial)) return "Calibrating";
+    const row = this.db.prepare("SELECT at FROM calibrations WHERE printer=?").get(serial);
+    return row && this.count(serial) >= EVERY ? "Calibration due" : null;
+  }
   held(serial) { return this.running.has(serial) || this.count(serial) >= EVERY; }
   view(serial) {
     return { done: this.count(serial), every: EVERY, calibrating: this.running.has(serial), status: this.status.get(serial) || null };

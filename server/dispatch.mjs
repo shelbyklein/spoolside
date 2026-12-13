@@ -57,18 +57,11 @@ export class Dispatcher {
   }
   // The best piece this printer could print now, or null.
   candidate(view, taken, orderId) {
-    const trays = (view.trays || []).filter((t) => t.materialId === MATERIAL && t.color);
-    // Every loaded spool, for plates sliced in their own colours: AMS slots, and the external spool (254).
-    // Transparent/clear spools report alpha 00 (no RGB colour), so keep any loaded spool with a type.
-    const spools = [...(view.trays || []).filter((t) => t.type), ...(view.external?.type ? [{ ...view.external, slot: 254 }] : [])];
     const work = this.plans()
       .filter(({ order }) => (!orderId || order.id === orderId) && String(order.commercial).toLowerCase() === "processing" && !order.refundReview && !order.sourceReview && !order.assembled)
       .sort((a, b) => orderNumber(a.order) - orderNumber(b.order));
     for (const { order, plan } of work) {
       const colorway = order.items.find((i) => i.colorway)?.colorway;
-      const target = COLORWAYS[colorwayName(colorway)];
-      // Only spools that read as the order's colorway (a grey spool is never "close enough" to green).
-      const matching = target ? trays.filter((t) => matchesColorway(t.color, colorway)) : [];
       for (const group of plan) {
         // Any unprinted piece in the group, not just the first: a cap needn't wait for the membrane.
         for (const piece of group.pieces || []) {
@@ -81,34 +74,8 @@ export class Dispatcher {
             printer: view.id, printerName: view.name, orderId: order.id, orderNumber: order.number, group: group.key, groupLabel: group.label,
             assetId: piece.assetId, pieceName: piece.name, fileId: at.fileId, fileName: at.fileName, plate: at.plate, ...extra,
           });
-          const slots = Math.max(...plate.filaments.map((f) => f.id));
-          if (plate.filaments.every((f) => /^TPU-AMS$/i.test(f.type))) {
-            // Printed in the order's colour from the AMS.
-            if (!matching.length) continue;
-            const best = matching.map((t) => ({ t, off: deltaE(t.color, target) })).sort((a, b) => a.off - b.off)[0];
-            return offer({ colorway, slot: best.t.slot, mapping: Array.from({ length: slots }, () => best.t.slot), useAms: true });
-          }
-          // Sliced in its own colours (a PETG cap/storage plate, a Filaflex membrane). A print set to one printer
-          // only goes there and needs just the material; otherwise each filament needs a loaded spool of the same
-          // material in the same colour family, or a transparent/clear spool when sliced in a neutral grey/white
-          // clear placeholder (such as Orca's #8C8C90 PETG).
-          if (file.printer && file.printer !== view.id) continue;
-          const clearPlaceholder = (hex) => !hex || colorFamily(hex) === "grey" || colorFamily(hex) === "white";
-          const isClearSpool = (t) => !t.color || (!!t.transparent && clearPlaceholder(t.color));
-          const pick = (f) => spools.find((t) =>
-            t.type.toUpperCase() === f.type.toUpperCase() && (
-              file.printer
-              || !f.color
-              || (t.color && colorFamily(t.color) === colorFamily(f.color))
-              || (isClearSpool(t) && clearPlaceholder(f.color))
-            ));
-          const picks = plate.filaments.map(pick);
-          if (picks.some((t) => !t)) continue;
-          const external = picks.every((t) => t.slot === 254);
-          if (!external && picks.some((t) => t.slot === 254)) continue;
-          if (external && plate.filaments.length > 1) continue;
-          const mapping = Array.from({ length: slots }, (_, i) => picks[plate.filaments.findIndex((f) => f.id === i + 1)]?.slot ?? picks[0].slot);
-          return offer({ colorway: "", slot: picks[0].slot, mapping: external ? [] : mapping, useAms: !external });
+          const match = plateMatch(view, file, plate, colorway);
+          if (match) return offer(match);
         }
       }
     }
@@ -494,4 +461,43 @@ export async function cropArea(jpeg, area, pad = 0.03) {
   const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><polygon points="${points.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")}" fill="#fff"/></svg>`);
   const plate = await cropped.ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
   return sharp(plate).flatten({ background: "#808080" }).jpeg({ quality: 80 }).toBuffer();
+}
+
+// Pure matching shared by the dispatch loop and read-only queue explanations.
+export function plateMatch(view, file, plate, colorway) {
+  const trays = (view.trays || []).filter((t) => t.materialId === MATERIAL && t.color);
+  // Every loaded spool, for plates sliced in their own colours: AMS slots, and the external spool (254).
+  // Transparent/clear spools report alpha 00 (no RGB colour), so keep any loaded spool with a type.
+  const spools = [...(view.trays || []).filter((t) => t.type), ...(view.external?.type ? [{ ...view.external, slot: 254 }] : [])];
+  const target = COLORWAYS[colorwayName(colorway)];
+  // Only spools that read as the order's colorway (a grey spool is never "close enough" to green).
+  const matching = target ? trays.filter((t) => matchesColorway(t.color, colorway)) : [];
+  const slots = Math.max(...plate.filaments.map((f) => f.id));
+  if (plate.filaments.every((f) => /^TPU-AMS$/i.test(f.type))) {
+    // Printed in the order's colour from the AMS.
+    if (!matching.length) return null;
+    const best = matching.map((t) => ({ t, off: deltaE(t.color, target) })).sort((a, b) => a.off - b.off)[0];
+    return { colorway, slot: best.t.slot, mapping: Array.from({ length: slots }, () => best.t.slot), useAms: true };
+  }
+  // Sliced in its own colours (a PETG cap/storage plate, a Filaflex membrane). A print set to one printer
+  // only goes there and needs just the material; otherwise each filament needs a loaded spool of the same
+  // material in the same colour family, or a transparent/clear spool when sliced in a neutral grey/white
+  // clear placeholder (such as Orca's #8C8C90 PETG).
+  if (file.printer && file.printer !== view.id) return null;
+  const clearPlaceholder = (hex) => !hex || colorFamily(hex) === "grey" || colorFamily(hex) === "white";
+  const isClearSpool = (t) => !t.color || (!!t.transparent && clearPlaceholder(t.color));
+  const pick = (f) => spools.find((t) =>
+    t.type.toUpperCase() === f.type.toUpperCase() && (
+      file.printer
+      || !f.color
+      || (t.color && colorFamily(t.color) === colorFamily(f.color))
+      || (isClearSpool(t) && clearPlaceholder(f.color))
+    ));
+  const picks = plate.filaments.map(pick);
+  if (picks.some((t) => !t)) return null;
+  const external = picks.every((t) => t.slot === 254);
+  if (!external && picks.some((t) => t.slot === 254)) return null;
+  if (external && plate.filaments.length > 1) return null;
+  const mapping = Array.from({ length: slots }, (_, i) => picks[plate.filaments.findIndex((f) => f.id === i + 1)]?.slot ?? picks[0].slot);
+  return { colorway: "", slot: picks[0].slot, mapping: external ? [] : mapping, useAms: !external };
 }

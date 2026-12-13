@@ -13,8 +13,8 @@ const insideDialog = (page: Page) => page.evaluate(() => !!document.activeElemen
 
 test('Tab straight after opening printer details keeps focus in the dialog', async ({ browser }) => {
   const { page } = await setup(browser);
-  await expect(page.getByRole('button', { name: 'Dogwood, Ready' })).toBeVisible();
-  await page.getByRole('button', { name: 'Dogwood, Ready' }).click();
+  await expect(page.getByRole('button', { name: 'Dogwood, Bed held' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dogwood, Bed held' }).click();
   // The control that took the first Tab is still the one with focus once the details have finished loading.
   await page.keyboard.press('Tab');
   const first = await page.evaluate(() => (document.activeElement as HTMLElement).outerHTML.slice(0, 120));
@@ -26,7 +26,7 @@ test('Tab straight after opening printer details keeps focus in the dialog', asy
   }
 });
 
-for (const [name, state] of [['Dogwood', 'Ready'], ['Alder', 'Printing']]) {
+for (const [name, state] of [['Dogwood', 'Bed held'], ['Alder', 'Printing']]) {
   test(`${name} details fit at 1440 x 900 with the sections closed`, async ({ browser }) => {
     const { page } = await setup(browser);
     await page.getByRole('button', { name: `${name}, ${state}` }).click();
@@ -49,7 +49,7 @@ test('printing details keep Pause and Stop visible with the sections closed', as
 
 test('Bed check and Start a print fold open with their content and a summary when closed', async ({ browser }) => {
   const { page, calls } = await setup(browser);
-  await page.getByRole('button', { name: 'Dogwood, Ready' }).click();
+  await page.getByRole('button', { name: 'Dogwood, Bed held' }).click();
   const dialog = page.getByRole('dialog', { name: 'Dogwood details' });
   const bed = dialog.getByRole('button', { name: /^Bed check/ });
   const start = dialog.getByRole('button', { name: /^Start a print|^Print again/ });

@@ -137,7 +137,15 @@ export function Orders({ live = false, openOrderId, orders, availableOrders = []
     { id: "oldest", label: "Oldest first", compare: (a, b) => orderNumber(a) - orderNumber(b) },
     { id: "newest", label: "Newest first", compare: (a, b) => orderNumber(b) - orderNumber(a) },
   ]);
-  const visible = sorting.sort(orders.filter((o) => {
+  const [stage,setStage]=useState("All");
+  const production = (o:Order)=>{
+    if(o.commercial.toLowerCase()!=="processing") return "";
+    if(o.sourceReview || o.refundReview || o.printReadiness?.status==="review") return "Needs review";
+    if(shipReady(o)) return "Ready to ship";
+    if(o.printPlan?.some(g=>g.activity)) return "In progress";
+    return o.printPlan?.some(g=>g.kind!=="item" && !g.done)?"Needs printing":"";
+  };
+  const matching = sorting.sort(orders.filter((o) => {
     const status = o.commercial.toLowerCase();
     const match =
       filter === "All orders" ||
@@ -148,6 +156,7 @@ export function Orders({ live = false, openOrderId, orders, availableOrders = []
     const text = `${o.number} ${o.items.map((i) => `${i.name} ${i.variant} ${i.phone || ""} ${i.colorway || ""}`).join(" ")}`;
     return match && text.toLowerCase().includes(search.toLowerCase());
   }));
+  const visible=matching.filter(o=>stage==="All" || production(o)===stage);
   return (
     <section className="orders-workspace">
       <div className="order-source">
@@ -174,13 +183,16 @@ export function Orders({ live = false, openOrderId, orders, availableOrders = []
         {sorting.menu}
         {!placeholder && <span>{visible.length} of {orders.length} orders</span>}
       </div>
+      {!placeholder && <div className="stage-filter" role="group" aria-label="Production stage">
+        {["All","Needs printing","In progress","Ready to ship","Needs review"].map(name=><button key={name} aria-pressed={stage===name} onClick={()=>setStage(name)}>{name} {name==="All"?matching.length:matching.filter(o=>production(o)===name).length}</button>)}
+      </div>}
       <div className="orders-list">
         {placeholder && <Skeleton rows={4} still={placeholder === "unavailable"} tall />}
         {!placeholder && visible.length === 0 && (
           <div className="empty">
             <Search />
             <h3>No orders found</h3>
-            <button className="text-button" onClick={() => { setSearch(""); setFilter("All orders"); }}>Clear filters</button>
+            <button className="text-button" onClick={() => { setSearch(""); setFilter("All orders"); setStage("All"); }}>Clear filters</button>
           </div>
         )}
         {visible.map((order) => {

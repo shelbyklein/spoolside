@@ -55,12 +55,17 @@ test('D1: folding a section hides its cards and is remembered across a reload; a
 test('D1: at 820 px the page is under 6,000 px open, and under it with 55 prints and one section open; three or more columns', async ({ page }) => {
   await open(page, 820, 1180);
   expect(await pageHeight(page)).toBeLessThan(6000);
+  await page.getByLabel('Print layout').selectOption('Grid');
   const columns = await page.locator('.sliced-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
   expect(columns).toBeGreaterThanOrEqual(3);
 
+  await page.getByLabel('Print layout').selectOption('List');
   const big = await page.context().newPage();
   await open(big, 820, 1180, manyPrints);
   await expect(big.locator('.sliced-card')).toHaveCount(55 + 0);
+  await expect(big.getByLabel('Print layout')).toHaveValue('List');
+  console.log('Expanded list height',await pageHeight(big));
+  expect(await pageHeight(big)).toBeLessThan(6000);
   // Collapse all but one section.
   for (const name of ['Faceplates', 'Sleeves', 'Parts', 'Not linked']) await head(big, name).click();
   await expect(head(big, 'Cases')).toHaveAttribute('aria-expanded', 'true');
@@ -84,6 +89,7 @@ test('D1: Print buttons in a row share one top edge, whatever the names and meta
 
 test('D1: at 428 px there are two columns, and Link asset is a labelled button that opens the asset editor', async ({ page }) => {
   await open(page, 428, 926);
+  await page.getByLabel('Print layout').selectOption('Grid');
   const columns = await page.locator('.sliced-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
   expect(columns).toBeGreaterThanOrEqual(2);
   const link = page.locator('.sliced-card').first().getByRole('button', { name: 'Link asset' });

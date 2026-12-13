@@ -56,7 +56,7 @@ test('sliced prints are a library section with editable per-plate asset coverage
  await expect(page.locator('.plate-assets .part-chip')).toHaveText('iPhone 13 Case');await page.reload();await expect(page.locator('.plate-assets .part-chip')).toHaveText('iPhone 13 Case');
  await page.locator('.sliced-card').hover();
  await page.locator('.sliced-card').screenshot({path:'handoff/spoolside-sliced-card-icons.png'});
- await page.getByRole('button',{name:'Edit print details for 13 plate'}).click();
+ await page.locator('.file-options summary').first().click();await page.getByRole('button',{name:'Edit print details for 13 plate'}).click();
  const details=page.getByRole('dialog',{name:'Print details for 13 plate'});
  await details.getByLabel('Print name').fill('Touch pins');
  await details.getByLabel('Pieces per print').fill('144');
@@ -87,8 +87,8 @@ test('library print slot mapping initializes after async plates load and accepts
  if(path==='/api/library'){await new Promise(resolve=>setTimeout(resolve,100));return r.fulfill({json:[{id:'slice',name:'Handheld Plus',created:'',plates:[{index:1,minutes:73,grams:28,filaments:[{id:1,type:'TPU-AMS',color:'#ff0000'}]}]}]});}
  if(path==='/api/workspace')return r.fulfill({json:{machines:[{id:'p1',name:'AMS 3',connected:true,rawState:'IDLE',trays:[{slot:0,type:'TPU-AMS',color:'#ff0000'},{slot:1,type:'TPU-AMS',color:'#000000'}]}]}});
  return r.fulfill({json:[]});});
- await page.goto('/library/sliced');await page.getByRole('button',{name:'Print',exact:true}).click();const d=page.getByRole('dialog',{name:'Print Handheld Plus'}),slot=d.getByLabel('AMS slot for filament 1');
- await expect(slot).toHaveValue('0');await slot.selectOption('1');await expect(slot).toHaveValue('1');await expect(d.getByRole('button',{name:'Start print',exact:true})).toBeEnabled();
+ await page.goto('/library/sliced');await page.getByRole('button',{name:'Print',exact:true}).click();const d=page.getByRole('dialog',{name:'Print Handheld Plus'}),slot=d.getByRole('radio',{name:/Slot 2/});
+ await expect(d.getByRole('radio',{name:/Slot 1/})).toBeChecked();await slot.check();await expect(slot).toBeChecked();await expect(d.getByRole('button',{name:'Start print',exact:true})).toBeEnabled();
 });
 
 test('an asset can upload its sliced print, which is linked to it automatically',async({page})=>{

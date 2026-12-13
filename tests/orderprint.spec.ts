@@ -29,7 +29,7 @@ test('order rows print their case and faceplates on the best-matching printer', 
       const body = route.request().postDataJSON();
       posts.push([url.pathname, body]);
       // The camera holds the first start; "start anyway" goes through.
-      if (url.pathname.endsWith('/print') && !body.bedClear) return route.fulfill({ status: 409, json: { error: 'The camera sees something on the bed: A grey case is still on the plate.', bed: true } });
+      if (url.pathname.endsWith('/print') && !body.bedClear) return route.fulfill({ status: 409, json: { error: 'The camera sees something on the bed: A grey case is still on the plate.', image: pixel.toString('base64'), bed: true } });
       return route.fulfill({ json: { ok: true } });
     }
     if (url.pathname === '/api/watches') return route.fulfill({ json: { vision: false, watches: [] } });
@@ -58,14 +58,21 @@ test('order rows print their case and faceplates on the best-matching printer', 
   // AMS 2's red is PLA; the plate is TPU, so AMS 3's red TPU wins.
   await expect(dialog.getByLabel('Printer')).toHaveValue('red');
   await expect(dialog.getByLabel('Printer').locator('option[value="pla"]')).toContainText('no TPU loaded');
-  await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('1');
+  await expect(dialog.getByRole('radio',{name:/Slot 2/})).toBeChecked();
   const start = dialog.getByRole('button', { name: 'Start print on AMS 3' });
   await expect(dialog.getByLabel('Build plate is clear')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'Bed leveling' })).toBeChecked();
   await expect(dialog.getByRole('switch', { name: 'Check the bed with the camera first' })).toBeChecked();
+  await dialog.getByRole('radio',{name:/Slot 1/}).check();
+  await expect(dialog.locator('.order-print-warn')).toContainText('Requested Red');
+  await start.click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(posts).toHaveLength(0);
+  await dialog.getByRole('radio',{name:/Slot 2/}).check();
   await start.click();
   const held = dialog.getByRole('alert');
   await expect(held).toContainText('A grey case is still on the plate.');
+  await expect(dialog.locator('.held-photo')).toHaveAttribute('src','data:image/jpeg;base64,'+pixel.toString('base64'));
   await dialog.screenshot({ path: 'handoff/spoolside-bed-held.png' });
   expect(posts[0]).toEqual(['/api/orders/o1/print', { group: '0:case', printer: 'red', plate: 'f-case:1', useAms: true, amsMapping: [1], bedLevelling: true, bedClear: false }]);
   await held.getByRole('button', { name: 'The bed is clear, start anyway' }).click();
@@ -120,6 +127,7 @@ test('a free printer offers the next order piece; Not now and the automatic prin
     return route.fulfill({ response: await route.fetch({ url: 'http://127.0.0.1:4173' + url.pathname + url.search }) });
   });
   await page.goto('https://spoolside.shelbyklein.com/overview');
+  await page.locator('summary').filter({hasText:'Available printers'}).click();
   const card = page.getByRole('article', { name: 'AMS 3 is free' });
   await expect(card).toContainText('Print the iPhone 12 Case for #10181 · Red, slot 2');
   // The Overview's order is one line that opens the order; the checklist and "Printer available" are on the Orders page.
@@ -141,6 +149,7 @@ test('a free printer offers the next order piece; Not now and the automatic prin
   await expect(page.getByRole('dialog',{name:'AMS 2 details'})).toBeVisible();
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:1440,height:1000});
+  await page.locator('summary').filter({hasText:'Available printers'}).click();
   await card.getByRole('button', { name: 'Print…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Print case for #10181' });
   await expect(dialog.getByLabel('Printer')).toHaveValue('red', { timeout: 5000 });
@@ -195,8 +204,8 @@ test('PlayPad storage plate (PETG) picks the printer with transparent PETG and p
   await page.getByRole('button', { name: 'Print PlayPad', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Print PlayPad for #10950' });
   await expect(dialog.getByLabel('Printer')).toHaveValue('ams2');
-  await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('0');
-  await expect(dialog.getByLabel('AMS slot for filament 1').locator('option[value="0"]')).toContainText('transparent');
+  await expect(dialog.getByRole('radio',{name:/Slot 1/})).toBeChecked();
+  await expect(dialog.locator('.slot-picker label').first()).toContainText('transparent');
   await expect(dialog.getByRole('button', { name: 'Start print on AMS 2' })).toBeEnabled();
   await page.unrouteAll({ behavior: "wait" });
   await context.close();

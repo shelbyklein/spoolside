@@ -1,3 +1,4 @@
+import { FilamentChoice, useSelection } from "./FilamentChoice";
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
 import { Pause, Play, Square, Upload, Trash2, FileBox, RefreshCw, Pencil, Info, Repeat, ChevronDown } from "lucide-react";
 import type { Asset, Category } from "./AssetLibrary";
@@ -229,6 +230,9 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
   useEffect(() => {
     if (plate) setMapping(defaultMapping(plate, machine.trays));
   }, [fileId, plateIndex, plate]);
+  const [photo,setPhoto]=useState(""), [skipping,setSkipping]=useState(false);
+  const selection=useSelection(machine,plate?.filaments,mapping,useAms);
+  useEffect(()=>{setHeld(null);setPhoto("")},[selection.key]);
   // In printer details this folds, with a line on what's ready; in the order print dialog (initialFile) it's the whole form.
   const fold = (summary: string, body: ReactNode) => initialFile ? <div className="start-print">{body}</div> : <Fold title={fileId === LAST ? "Print again" : "Start a print"} summary={summary}><div className="start-print">{body}</div></Fold>;
   if (!files) return fold("Loading…", null);
@@ -236,6 +240,8 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
   // The server looks at the bed with the camera first; `anyway` skips that once you've checked yourself.
   const start = async (anyway = false) => {
     if (!file || !plate) return;
+    if (sending || !(await selection.approve())) return;
+    setSkipping(anyway || !checkBed);
     setSending(true);
     setHeld(null);
     try {
@@ -246,9 +252,9 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
         body: JSON.stringify({ ...(again ? {} : { fileId }), plate: plate.index, amsMapping: mapping, useAms, bedLevelling: level, bedClear: anyway || !checkBed }),
       });
       const body = await r.json().catch(() => ({}));
-      if (body.bed) return setHeld(body.error);
+      if (body.bed) {setPhoto(body.image || ""); return setHeld(body.error);}
       if (!r.ok) throw Error(body.error || "Request failed");
-      notify(`Started ${file.name}${again ? " again" : ""} on ${machine.name}.`);
+      notify(`Sent ${file.name}${again ? " again" : ""} on ${machine.name}.`);
       onSent?.();
     } catch (e) {
       notify((e as Error).message, failure());
@@ -285,22 +291,15 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
         <>
           <p className="plate-meta">{duration(plate.minutes)} · {plate.grams} g{plate.quantity ? ` · ${plate.quantity} ${plate.quantity === 1 ? "piece" : "pieces"}` : ""}</p>
           {trays.length > 0 && <label className="check-row"><input type="checkbox" checked={useAms} onChange={(e) => setUseAms(e.target.checked)} /> Use AMS</label>}
-          {useAms && plate.filaments.map((f) => (
-            <label key={f.id} className="slot-row">
-              <span><span className="color-dot" style={{ background: f.color }} /> {f.type} <span aria-hidden="true">→</span> <span className="color-dot" style={{ background: trays.find((t) => t.slot === mapping[f.id - 1])?.color || "transparent" }} /></span>
-              <select aria-label={`AMS slot for filament ${f.id}`} value={mapping[f.id - 1] ?? -1} onChange={(e) => setMapping(previous => { const next = Array.from({length: Math.max(previous.length, f.id)}, (_, i) => previous[i] ?? -1); next[f.id - 1] = Number(e.target.value); return next; })}>
-                <option value={-1} disabled>Choose slot</option>
-                {trays.map((t) => <option key={t.slot} value={t.slot}>Slot {t.slot + 1} · {t.type}</option>)}
-              </select>
-            </label>
-          ))}
+          {useAms && plate.filaments.map(f=><FilamentChoice key={f.id} f={f} machine={machine} mapping={mapping} choose={setMapping}/>)}
           {!useAms && <p className="plate-meta">Prints from the external spool{machine.external ? ` (${machine.external.type})` : ""}.</p>}
+          {selection.warnings.map((w,i)=><p key={i} className="order-print-warn">{w}</p>)}
           <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
           <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
-          <button className="primary" disabled={sending || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => start()}>
-            <Play size={16} /> {sending ? (checkBed ? "Checking the bed…" : "Starting…") : "Start print"}
+          <button className="primary" disabled={sending || selection.invalid || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => start()}>
+            <Play size={16} /> {sending ? (!skipping ? "Checking the bed…" : "Starting…") : "Start print"}
           </button>
-          {held && <BedHeld reason={held} busy={sending} onAnyway={() => start(true)} />}
+          {held && photo && <img className="held-photo" alt="Bed at the time of the check" src={"data:image/jpeg;base64,"+photo}/>}{held && <BedHeld reason={held} busy={sending} onAnyway={() => start(true)} />}
         </>
       )}
     </>);
@@ -334,6 +333,14 @@ export function PrintUploadButton({ notify, onUploaded, label = "Upload .3mf", s
     <button className="secondary upload-button" disabled={uploading} onClick={() => input.current?.click()}><Upload size={16} /> {uploading ? "Uploading…" : label}</button>
     <input ref={input} aria-label={label} type="file" accept=".3mf" multiple hidden disabled={uploading} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
   </>;
+}
+
+function readDisplay(key:string,narrow:boolean){
+  try {
+    const saved=localStorage.getItem(key);
+    if(saved && ["Grid","List","Compact"].includes(saved)) return saved;
+  } catch {}
+  return narrow?"List":"Grid";
 }
 
 export function PrintLibrary({ notify, title = "Print library", scope = "playcase", fileIds }: { notify: Notify; title?: string; scope?: "playcase" | "personal"; fileIds?: string[] }) {
@@ -371,6 +378,16 @@ export function PrintLibrary({ notify, title = "Print library", scope = "playcas
   const sorted=visible&&sorting.sort(visible);
   const filtered=!!(query||printerFilter||typeFilter||categoryFilter||materialFilter);
   const reset=()=>{setQuery("");setPrinterFilter("");setTypeFilter("");setCategoryFilter("");setMaterialFilter("");};
+  const [narrow,setNarrow]=useState(()=>matchMedia("(max-width:1150px)").matches);
+  useEffect(()=>{
+    const media=matchMedia("(max-width:1150px)");
+    const change=()=>setNarrow(media.matches);
+    media.addEventListener("change",change);
+    return ()=>media.removeEventListener("change",change);
+  },[]);
+  const viewKey="spoolside-view-v1-"+(narrow?"small":"wide");
+  const [views,setViews]=useState<Record<string,string>>({});
+  const display=fileIds?"Grid":views[viewKey] || readDisplay(viewKey,narrow);
   const [showFilters,setShowFilters]=useState(false);
   // Sections (Library › Sliced prints): prints grouped by the part type they are linked to; which are folded is remembered.
   const [closed,setClosed]=useState<string[]>(readClosedSections);
@@ -401,8 +418,6 @@ export function PrintLibrary({ notify, title = "Print library", scope = "playcas
     <li key={f.id} className="sliced-card">
       <div className="sliced-thumb">
         <button className="sliced-thumb-open" aria-label={`View ${f.name} in 3D`} onClick={() => setViewing(f)}><SlicedPreview file={f} /></button>
-        <PrintDetails file={f} onSaved={refresh} notify={notify} />
-        {!fileIds && <button className="icon-button sliced-delete" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}><Trash2 size={15} /></button>}
       </div>
       <div className="sliced-body">
         <strong title={f.name}>{shown(f.name)}</strong>
@@ -410,23 +425,39 @@ export function PrintLibrary({ notify, title = "Print library", scope = "playcas
           {f.plates.map((p) => `${f.plates.length > 1 ? `Plate ${p.index} · ` : ""}${duration(p.minutes)} · ${p.grams} g${p.quantity ? ` · ${p.quantity} ${p.quantity === 1 ? "piece" : "pieces"}` : ""}`).join("  ·  ")}
           {f.plates[0]?.filaments.map((x) => <span key={x.id} className="color-dot" title={x.type} style={{ background: x.color }} />)}
         </small>
+        <div className="sliced-actions">
+          <button className="primary sliced-print" onClick={() => setPrinting(f)}><Play size={14} /> Print</button>
+          {scope !== "personal" && f.plates[0] && <button className="secondary sliced-link" title="Link asset" onClick={() => setLinking({ file: f, plate: f.plates[0] })}>Link asset</button>}
+        </div>
+        <details className="file-options" onKeyDown={e=>{
+          if(e.key==="Escape" && !document.querySelector('[role="dialog"]')){
+            e.currentTarget.open=false;
+            e.currentTarget.querySelector("summary")?.focus();
+          }
+        }}>
+          <summary aria-label={"Options for "+f.name}>•••</summary>
+          <div>
+        <PrintDetails file={f} onSaved={refresh} notify={notify} />
+        {!fileIds && <button className="icon-button sliced-delete" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}><Trash2 size={15} /> Delete</button>}
+          </div>
+        </details>
         {f.preferredPrinterName && <small>{f.printerSource}: {f.preferredPrinterName}</small>}
         <PrintMetadata file={f} />
         {scope !== "personal" && <div className="plate-assets">
           {f.plates.map(p => <PlateChips key={p.index} plate={p} assets={assets} />)}
           {f.plates.slice(1).map(p => <button key={p.index} className="text-button sliced-link-extra" onClick={() => setLinking({ file: f, plate: p })}>Link asset · plate {p.index}</button>)}
         </div>}
-        <div className="sliced-actions">
-          <button className="primary sliced-print" onClick={() => setPrinting(f)}><Play size={14} /> Print</button>
-          {scope !== "personal" && f.plates[0] && <button className="secondary sliced-link" title="Link asset" onClick={() => setLinking({ file: f, plate: f.plates[0] })}>Link asset</button>}
-        </div>
       </div>
     </li>
   );
   return (
-    <section className="panel print-library" aria-label="Print library">
+    <section className="panel print-library" data-display={display} aria-label="Print library">
       <div className="section-top">
         <h2>{title}</h2>
+        {!fileIds && <select aria-label="Print layout" value={display} onChange={e=>{
+          setViews({...views,[viewKey]:e.target.value});
+          try {localStorage.setItem(viewKey,e.target.value)} catch {}
+        }}>{["Grid","List","Compact"].map(v=><option key={v}>{v}</option>)}</select>}
         {!fileIds && <PrintUploadButton scope={scope} notify={notify} onUploaded={refresh} />}
       </div>
       {files && files.length === 0 && <div className="empty"><FileBox /><p>Upload sliced files from Orca or Bambu Studio (File → Export → Export all sliced file). Each plate becomes its own print.</p></div>}
@@ -457,11 +488,23 @@ export function PrintLibrary({ notify, title = "Print library", scope = "playcas
 function LibraryPrintDialog({file, notify, onClose}: {file: LibraryFile; notify: Notify; onClose: () => void}) {
   const [machines, setMachines] = useState<Machine[]>([]), [selected, setSelected] = useState(""), [error, setError] = useState(""), [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    api<{machines:Machine[]}>("/api/workspace").then(data => {
-      const idle = (data.machines || []).filter(m => m.connected && !m.stale && ["IDLE","FINISH","FAILED"].includes(m.rawState || ""));
-      setMachines(idle); setSelected(file.preferredPrinter ? idle.find(m=>m.id===file.preferredPrinter)?.id || "" : idle[0]?.id || ""); setLoaded(true);
-    }).catch(()=>{setError("Could not load printers");setLoaded(true);});
-  }, []);
+    let active=true, first=true, timer=0;
+    const load=async()=>{
+      try {
+        const data=await api<{machines:Machine[]}>("/api/workspace");
+        if(!active)return;
+        const idle=(data.machines||[]).filter(m=>m.connected&&!m.stale&&["IDLE","FINISH","FAILED"].includes(m.rawState||""));
+        setMachines(idle);
+        const initial=first;
+        setSelected(old=>initial ? (file.preferredPrinter ? idle.find(m=>m.id===file.preferredPrinter)?.id || "" : idle[0]?.id || "") : idle.some(m=>m.id===old)?old:"");
+        first=false;
+        setError("");
+      } catch {if(active)setError("Could not load printers")}
+      if(active){setLoaded(true);timer=window.setTimeout(load,15000)}
+    };
+    void load();
+    return ()=>{active=false;clearTimeout(timer)};
+  }, [file.id]);
   const machine=machines.find(m=>m.id===selected);
   return <Dialog className="order-print-dialog library-print-dialog" title={`Print ${file.name}`} label={`Print ${file.name}`} onClose={onClose}>
     {error ? <p role="alert">{error}</p> : !loaded ? <p>Loading printers…</p> : !machines.length ? <p>No connected idle printer is available.</p> : <>{file.preferredPrinter && !machines.some(m=>m.id===file.preferredPrinter) && <p className="plate-meta">{file.preferredPrinterName || "The default printer"} is busy or offline. Choose another printer to continue.</p>}<label>Printer<select aria-label="Printer" value={selected} onChange={e=>setSelected(e.target.value)}><option value="" disabled>Choose a printer…</option>{machines.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>{machine && <StartPrint key={machine.id} machine={machine} notify={notify} initialFile={file.id} onSent={onClose} />}</>}
@@ -485,7 +528,7 @@ function PrintDetails({file, onSaved, notify}: {file: LibraryFile; onSaved: () =
       await api(`/api/library/${file.id}`, {method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({name, printer: printer || null, quantities: file.plates.map(p => ({plate:p.index,quantity: counts[p.index] ? Number(counts[p.index]) : null}))})}); onSaved(); setEditing(false); notify("Print details saved"); }
     catch(e) { notify((e as Error).message, failure()); } finally { setBusy(false); }
   };
-  return <><button className="icon-button sliced-edit" title="Edit details" aria-label={`Edit print details for ${file.name}`} onClick={open}><Pencil size={15} /></button>
+  return <><button className="icon-button sliced-edit" title="Edit details" aria-label={`Edit print details for ${file.name}`} onClick={open}><Pencil size={15} /> Edit</button>
     {editing && <Dialog className="plate-assets-editor print-details-editor" title="Print details" label={`Print details for ${file.name}`} busy={busy} onClose={() => setEditing(false)} onSubmit={save}
       footer={<><button type="button" className="text-button" disabled={busy} onClick={()=>setEditing(false)}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Saving…" : "Save print details"}</button></>}>
       <label>Print name<input autoFocus required maxLength={80} value={name} onChange={e=>setName(e.target.value)} /></label>

@@ -46,3 +46,14 @@ test("a due printer waits for an empty bed and never calibrates while printing",
   assert.match(s.c.view("P1").status, /bed is cleared: A part/);
   assert.equal(s.c.held("P1"), true);
 });
+
+test("reading calibration state never initializes a counter or starts calibration",()=>{
+ const s=setup();
+ assert.equal(s.c.displayState("P1"),null);
+ assert.equal(s.c.db.prepare("SELECT COUNT(*) AS n FROM calibrations").get().n,0);
+ s.c.since("P1"); s.later(1);
+ for(let i=0;i<EVERY;i++) s.print();
+ assert.equal(s.c.displayState("P1"),"Calibration due");
+ assert.deepEqual(s.sent,[]);
+ s.c.close();
+});

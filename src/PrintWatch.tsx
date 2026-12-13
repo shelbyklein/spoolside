@@ -214,10 +214,10 @@ export function WatchAttention({ watches, refresh, notify }: { watches: Watch[];
         </NeedRow>
       ))}
       {asks.length > 0 && (
-        <NeedRow tone="ok" label="Prints to review" title={asks.length === 1 ? "1 print to review" : `${asks.length} prints to review`} media={<NeedIcon tone="ok"><ClipboardCheck size={18} /></NeedIcon>}
+        <details className="optional-work"><summary>Print reviews ({asks.length})</summary><NeedRow tone="ok" label="Prints to review" title={asks.length === 1 ? "1 print to review" : `${asks.length} prints to review`} media={<NeedIcon tone="ok"><ClipboardCheck size={18} /></NeedIcon>}
           actions={<button className="secondary" onClick={() => setReviewing(true)}>Review</button>}>
           {asks.length === 1 ? `${jobName(asks[0].job)} on ${asks[0].printerName} · ${ago(asks[0].ended!)}` : "Optional · helps the watcher learn"}
-        </NeedRow>
+        </NeedRow></details>
       )}
       {reviewing && asks.length > 0 && (
         <Dialog className="review-dialog" title={<>Print reviews <span>{asks.length}</span></>} label="Print reviews" onClose={() => setReviewing(false)}>
