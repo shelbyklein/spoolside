@@ -34,3 +34,7 @@ Make active work easy to scan. Keep simulated and live data unmistakable. Surfac
 Order workflow is fulfillment, with no separate mapping status or setup action. Unconfigured orders can go directly through quality/assembly, packing and shipment recording. Existing component/print records remain preserved.
 
 Library now separates Assets and Assemblies. Assets include Sleeves and show missing editable designs independently from production status. Assemblies are manually authored name/SKU/component/quantity lists using existing asset IDs; no membership is inferred. Existing text group cards, Current-first sorting and numerical phone groups remain.
+
+## Farm UI · December 2026
+
+Operators should be able to see stalled work and choose the right filament from their phones. Queue explanations use the existing order plan, pending sends, watcher records, current machine state and the dispatcher's matching rules. A matching printer is a suggestion, never a reservation. Automatic routing, credit, manual item checklists and shipping eligibility keep their existing rules. The new production filters and density preferences are presentation settings.
