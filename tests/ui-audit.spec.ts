@@ -77,8 +77,8 @@ const PAGES: { name: string; path: string; sizes?: Size[]; open?: (page: Page) =
 const DIALOGS: { name: string; path: string; sizes?: Size[]; opener: (page: Page) => Locator; before?: (page: Page) => Promise<void> }[] = [
   { name: 'upload-menu', path: '/', sizes: [428], opener: (p) => p.getByRole('button', { name: 'Upload', exact: true }) }, // the phone's Upload sheet; wide screens get a dropdown
   { name: 'more', path: '/printers', sizes: [428], opener: (p) => p.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More', exact: true }) }, // the phone tab bar's More sheet
-  { name: 'printer-details', path: '/printers', opener: (p) => p.getByRole('button', { name: 'Dogwood, Ready' }) },
-  { name: 'reviews', path: '/printers', opener: (p) => p.getByRole('article', { name: 'Prints to review' }).getByRole('button', { name: 'Review' }) },
+  { name: 'printer-details', path: '/printers', opener: (p) => p.getByRole('button', { name: 'Dogwood, Bed held' }) },
+  { name: 'reviews', path: '/printers', before: async p=>{await p.locator('summary').filter({hasText:'Print reviews'}).click()}, opener: (p) => p.getByRole('article', { name: 'Prints to review' }).getByRole('button', { name: 'Review' }) },
   { name: 'teach-bed', path: '/printers', opener: (p) => p.getByRole('article', { name: 'Dogwood is waiting on its bed' }).getByRole('button', { name: 'Teach empty bed' }) },
   { name: 'import', path: '/printers', before: async (p) => { await p.getByRole('button', { name: 'Elm, Ready' }).click(); await p.getByRole('dialog', { name: 'Elm details' }).getByRole('button', { name: /^Recent prints/ }).click(); }, opener: (p) => p.getByRole('dialog', { name: 'Elm details' }).getByRole('region', { name: 'Recent prints' }).getByRole('button', { name: 'Add to library' }) },
   { name: 'claude', path: '/printers', opener: (p) => p.getByRole('button', { name: 'Ask Claude' }).first() },

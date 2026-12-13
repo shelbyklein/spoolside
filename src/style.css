@@ -2944,3 +2944,18 @@ polyline.plate-corners-line { fill: none; stroke-dasharray: 6 4; }
 label.auto-switch.toggle-row {display:flex;flex-direction:row;justify-content:space-between;align-items:center;width:100%;min-height:44px}
 .toggle-row .auto-switch-track {order:2}
 .held-photo {width:100%;max-height:220px;object-fit:contain}
+.stage-filter,.farm-strip {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 14px}
+.stage-filter button,.farm-strip button,.optional-work summary {padding:8px 10px;min-height:44px;font-weight:600;font-size:var(--text-sm);border-radius:10px;background:var(--surface);color:var(--ink,#102d44);border:1px solid var(--line);cursor:pointer}
+.stage-filter button[aria-pressed=true] {background:var(--teal);color:white}
+.farm-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.farm-strip button {padding:6px 3px;overflow-wrap:anywhere}
+.farm-strip strong,.farm-strip span {display:block}
+.farm-strip span {font-size:var(--text-xs);color:var(--muted)}
+.optional-work {margin:6px 0}
+.optional-work summary {text-align:left;display:list-item;line-height:26px}
+.home-content:has(.needs-you) .home-mark {min-height:148px;flex:none}
+.home-content:has(.needs-you) .home-mark>.floating-spool {width:92px}
+.home-content:has(.needs-you) .home-pills {margin-top:0}
+.home-content:has(.needs-you) .home-tools {margin-top:0}
+.piece-status {display:grid;gap:2px;margin-top:6px;overflow-wrap:anywhere}
+.piece-status button.text-button {text-align:left;white-space:normal;height:auto;justify-content:flex-start}

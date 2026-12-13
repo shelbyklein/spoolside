@@ -120,7 +120,6 @@ export function WaterHome({ attention, tools, machines, orders, loading, banner,
           <FloatingSpool />
         </header>
         {banner}
-        {attention}
         {tools && <div className="home-tools">{tools}</div>}
         {!loading && machines.length === 0 && <p className="home-empty">No printers are connected yet.</p>}
         <div className="home-pills">
@@ -129,7 +128,7 @@ export function WaterHome({ attention, tools, machines, orders, loading, banner,
             const active = m.state === "Printing" || m.state === "Paused";
             return (
               <button
-                key={m.id}
+                disabled={stale} key={m.id}
                 className={`home-pill ${m.state.toLowerCase()}`}
                 onClick={() => openPrinter(m.id)}
                 aria-label={`${m.name}, ${m.state}${needsClear ? ", bed needs clearing" : ""}`}
@@ -138,7 +137,7 @@ export function WaterHome({ attention, tools, machines, orders, loading, banner,
               >
                 <span className={`home-dot ${needsClear ? "bed-needs-clear" : m.state.toLowerCase()}`} />
                 <span className="home-pill-name">{m.name}</span>
-                <span className="home-pill-state">{m.state === "Paused" ? `Paused · ${m.progress}%` : active ? `${m.progress}%` : m.state}</span>
+                <span className="home-pill-state">{m.state === "Paused" ? `Paused · ${m.progress}%` : active ? `${m.progress}%` : m.displayState || m.state}</span>
               </button>
             );
           })}
@@ -148,6 +147,7 @@ export function WaterHome({ attention, tools, machines, orders, loading, banner,
             {!loading && toPrint > 0 && <span className="home-pill-state">{toPrint} ready</span>}
           </button>
         </div>
+        {attention}
       </div>
     </section>
   );

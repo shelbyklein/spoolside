@@ -12,7 +12,10 @@ const statusTone = (s: string) => (/printing/i.test(s) ? 'teal' : /review/i.test
 
 // The print queue, grouped by order (oldest first): each order's colour once, then its pieces, each with the
 // same Print button. An order whose colour isn't loaded on any printer says so before you open the dialog.
-export function OrderQueue({ entries, orders, machines = [], abbreviated, onPrint, onOpen, onOpenOrder, control, placeholder }: { placeholder?: 'loading' | 'unavailable'; entries: QueueEntry[]; orders: Order[]; machines?: Machine[]; abbreviated: boolean; onPrint: (order: Order, group: PrintGroup) => void; onOpen: () => void; onOpenOrder?: (orderId: string) => void; control?: ReactNode; held?: unknown }) {
+export const remainingUnits = (rows:QueueEntry[]) => rows.reduce((n,r)=>n+(r.group?.pieces.reduce((a,p)=>a+Math.max(0,p.needed-p.done),0)||0),0);
+
+export function OrderQueue({ inspect, entries, orders, machines = [], abbreviated, onPrint, onOpen, onOpenOrder, control, placeholder }: { placeholder?: 'loading' | 'unavailable'; inspect:(action:string, id?:string)=>void; entries: QueueEntry[]; orders: Order[]; machines?: Machine[]; abbreviated: boolean; onPrint: (order: Order, group: PrintGroup) => void; onOpen: () => void; onOpenOrder?: (orderId: string) => void; control?: ReactNode; held?: unknown }) {
+  const units=remainingUnits(entries);
   const groups: { order: Order; entries: QueueEntry[] }[] = [];
   for (const entry of entries) {
     const order = orders.find(o => o.id === entry.orderId);
@@ -23,14 +26,14 @@ export function OrderQueue({ entries, orders, machines = [], abbreviated, onPrin
   const shown = placeholder ? [] : abbreviated ? groups.slice(0, 4) : groups;
   const loaded = (colorway: string) => machines.some(m => (m.trays || []).some(t => /TPU/i.test(t.type) && matchesColorway(t.color, colorway)));
   return <section className="panel order-queue" aria-label="Order print queue">
-    <div className="section-top"><h2>Print queue</h2><div className="queue-top-right">{control}{!placeholder && <span className="count">{entries.length} {entries.length === 1 ? 'piece' : 'pieces'} · {groups.length} {groups.length === 1 ? 'order' : 'orders'}</span>}</div></div>
+    <div className="section-top"><h2>Print queue</h2><div className="queue-top-right">{control}{!placeholder && <span className="count">{units} {units === 1 ? 'piece' : 'pieces'} · {groups.length} {groups.length === 1 ? 'order' : 'orders'}</span>}</div></div>
     {placeholder && <Skeleton rows={3} still={placeholder === 'unavailable'} />}
     {!placeholder && !entries.length && <p className="queue-empty">No order prints waiting. New processing orders appear here automatically.</p>}
     {shown.map(({ order, entries: list }) => {
       const colorway = order.items.find(i => i.colorway)?.colorway || '';
       const review = list.every(e => /review/i.test(e.blocked || ''));
       const printable = list.some(e => !e.blocked && e.group?.next);
-      const missingColor = printable && colorway && COLORWAYS[colorwayName(colorway)] && machines.length > 0 && !loaded(colorway);
+      const missingColor = !list.some(e=>e.group?.pieces.some(p=>p.status)) && printable && colorway && COLORWAYS[colorwayName(colorway)] && machines.length > 0 && !loaded(colorway);
       return <article className="queue-order-group" key={order.id} aria-label={`${order.number} queue`}>
         <div className="queue-order-head">
           <strong>{order.number}</strong>
@@ -45,14 +48,24 @@ export function OrderQueue({ entries, orders, machines = [], abbreviated, onPrin
             const group = entry.group;
             const total = group?.pieces.reduce((n, p) => n + p.needed, 0) || 0;
             const done = group?.pieces.reduce((n, p) => n + p.done, 0) || 0;
-            const left = group?.pieces.filter(p => p.done < p.needed).map(p => p.name.replace(new RegExp(`^${pieceLabel(group)}\\s*[-–]\\s*`, 'i'), '')).join(' · ');
+            const detailed=group?.pieces.some(p=>p.status);
+            const left = detailed ? "" : group?.pieces.filter(p => p.done < p.needed).map(p => p.name.replace(new RegExp(`^${pieceLabel(group)}\\s*[-–]\\s*`, 'i'), '')).join(' · ');
             return <div className="order-queue-row" key={`${entry.orderId}:${group?.key || i}`} aria-label={`${order.number} ${group?.label || 'review'}`}>
-              <div className="queue-required"><strong>{pieceLabel(group)}</strong><span>{total ? `${done}/${total}` : ''}{left ? `${total ? ' · ' : ''}${left}` : ''}</span>{entry.missing.length > 0 && <small className="queue-blocked">Missing sliced plate: {entry.missing.join(', ')}</small>}</div>
-              {entry.blocked ? <span className={`pill ${statusTone(entry.blocked)}`}>{entry.blocked}</span> : group?.next && <button className={missingColor ? 'secondary' : 'primary'} aria-label={`Print ${group.label}`} onClick={() => onPrint(order, group)}>{missingColor ? 'Print…' : 'Print'}</button>}
+              <div className="queue-required"><strong>{pieceLabel(group)}</strong><span>{total ? `${done}/${total}` : ''}{left ? `${total ? ' · ' : ''}${left}` : ''}</span>{detailed && group?.pieces.map((p,index)=>{
+                const s=p.status;
+                const where=s?.name && [s.name,s.slot===254?"External":s.slot!=null?"Slot "+(s.slot+1):""].filter(Boolean).join(" · ");
+                return <div className="piece-status" key={index}>
+                  <b>{p.name} {p.needed>1 && (p.done+"/"+p.needed)}</b>
+                  {s ? <button className="text-button" onClick={()=>s.action==="order"?onOpenOrder?.(order.id):inspect(s.action,s.printer)}>
+                    {[s.label, where, s.action==="library"?"Link asset":s.action==="spools"?"View spools":s.action==="review"?"Review":"View"].filter(Boolean).join(" · ")} →</button> : "Printed"}
+                </div>
+              })}
+              {!detailed && entry.missing.length > 0 && <small className="queue-blocked">Missing sliced plate: {entry.missing.join(', ')}</small>}</div>
+              {entry.blocked ? detailed ? null : <span className={`pill ${statusTone(entry.blocked)}`}>{entry.blocked}</span> : group?.next && <button className={missingColor ? 'secondary' : 'primary'} aria-label={`Print ${group.label}`} onClick={() => onPrint(order, group)}>{missingColor ? 'Print…' : 'Print'}</button>}
             </div>;
           })}
       </article>;
     })}
-    {abbreviated && groups.length > shown.length && <button className="text-button queue-more" onClick={onOpen}>View all {entries.length} pieces in {groups.length} orders <ArrowRight size={14} /></button>}
+    {abbreviated && groups.length > shown.length && <button className="text-button queue-more" onClick={onOpen}>View all {units} pieces in {groups.length} orders <ArrowRight size={14} /></button>}
   </section>;
 }

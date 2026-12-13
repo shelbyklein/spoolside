@@ -126,6 +126,7 @@ test('a free printer offers the next order piece; Not now and the automatic prin
     return route.fulfill({ response: await route.fetch({ url: 'http://127.0.0.1:4173' + url.pathname + url.search }) });
   });
   await page.goto('https://spoolside.shelbyklein.com/overview');
+  await page.locator('summary').filter({hasText:'Available printers'}).click();
   const card = page.getByRole('article', { name: 'AMS 3 is free' });
   await expect(card).toContainText('Print the iPhone 12 Case for #10181 · Red, slot 2');
   // The Overview's order is one line that opens the order; the checklist and "Printer available" are on the Orders page.
@@ -147,6 +148,7 @@ test('a free printer offers the next order piece; Not now and the automatic prin
   await expect(page.getByRole('dialog',{name:'AMS 2 details'})).toBeVisible();
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:1440,height:1000});
+  await page.locator('summary').filter({hasText:'Available printers'}).click();
   await card.getByRole('button', { name: 'Print…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Print case for #10181' });
   await expect(dialog.getByLabel('Printer')).toHaveValue('red', { timeout: 5000 });

@@ -4,7 +4,7 @@ import { orderReadiness, orderPrintPlan } from "./readiness.mjs";
 import { costing, stlVolume } from "./costs.mjs";
 import express from "express";
 import { defaultPrinter } from "./printer-default.mjs";
-import { printQueue, reservedPieces } from "./printqueue.mjs";
+import { explainQueue, printQueue, reservedPieces } from "./printqueue.mjs";
 import {
   randomBytes,
   scryptSync,
@@ -218,10 +218,7 @@ export function createApp({
     const printed = orderPrints?.all() || {};
     const orders = snapshot.orders.map(o=>({...o,printReadiness:orderReadiness(o,models,assemblies,sliced),printPlan:orderPrintPlan(o,models,assemblies,sliced,printed[o.id])}));
     const queue = printQueue(orders, reservedPieces(watcher, orderPrints));
-    for (const order of orders) for (const group of order.printPlan) {
-      const row = queue.find(r => r.orderId === order.id && r.group?.key === group.key);
-      if (row?.blocked === "Printing now") group.activity = row.blocked;
-    }
+    explainQueue(queue, orders, sliced, printers?.snapshot() || [], watcher, orderPrints, dispatcher);
     return {...snapshot, orders, printQueue: queue};
   };
   app.get("/api/workspace", (_req, res) =>

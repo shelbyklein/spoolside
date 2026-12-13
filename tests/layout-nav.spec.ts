@@ -24,7 +24,7 @@ test('phones get five readable tabs; Personal, Supplies and Settings open from M
     expect(s.height, s.label!).toBeGreaterThanOrEqual(44);
   }
   // Queue carries its count; Printers is the current page.
-  await expect(nav.getByRole('button', { name: /^Queue/ }).locator('small')).toHaveText(String(makeFarm(NOW).workspace.printQueue.length));
+  await expect(nav.getByRole('button', { name: /^Queue/ }).locator('small')).toHaveText(String(makeFarm(NOW).workspace.printQueue.flatMap(r=>r.group?.pieces || []).reduce((n,p)=>n+p.needed-p.done,0)));
   await expect(nav.getByRole('button', { name: 'Printers', exact: true })).toHaveAttribute('aria-current', 'page');
   const more = nav.getByRole('button', { name: 'More', exact: true });
   await expect(more).not.toHaveAttribute('aria-current');
@@ -96,7 +96,7 @@ test('a tablet Overview shows every printer on the first screen', async ({ brows
   // Short states and tap targets.
   await expect(printers.getByRole('button', { name: /^Alder, / })).toContainText('Printing 46% · 1h 12m');
   await expect(printers.getByRole('button', { name: /^Cedar, / })).toContainText('Held by Spoolside');
-  await expect(printers.getByRole('button', { name: /^Dogwood, / })).toContainText('Ready');
+  await expect(printers.getByRole('button', { name: /^Dogwood, / })).toContainText('Bed held');
   for (const box of await printers.getByRole('button', { name: /, / }).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
   // A tile opens that printer's details.
   await printers.getByRole('button', { name: /^Birch, / }).click();

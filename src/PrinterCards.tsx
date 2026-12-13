@@ -77,7 +77,7 @@ export const shortPause = (m: Machine) => {
   return [where ? `Paused ${where}` : "Paused", why].filter(Boolean).join(" · ");
 };
 // What a printer is doing in one word, counting a pause Spoolside made itself.
-export const stateLabel = (m: Machine, heldBySpoolside?: Set<string>) => (m.state === "Paused" && heldBySpoolside?.has(m.id) ? "Held by Spoolside" : m.state);
+export const stateLabel = (m: Machine, heldBySpoolside?: Set<string>) => m.stale || m.connected===false ? "Offline" : m.displayState || (m.state === "Paused" && heldBySpoolside?.has(m.id) ? "Held by Spoolside" : m.state);
 
 // The Overview's printers: one compact row each (small live view, state, job, progress, the spool feeding).
 export function PrinterRows({ placeholder, machines, live, onOpen, heldBySpoolside, onAll }: { placeholder?: "loading" | "unavailable"; machines: Machine[]; live: boolean; onOpen: (id: string) => void; heldBySpoolside?: Set<string>; onAll: () => void }) {
@@ -145,7 +145,7 @@ export function PrinterCards({ machines, total, placeholder, live, onOpen, repea
       {machines.map((m) => {
         const state = m.state.toLowerCase(), active = m.state === "Printing" || m.state === "Paused";
         return (
-          <button key={m.id} className={`printer-card ${state}`} onClick={() => onOpen(m.id)} aria-label={`${m.name}, ${m.state}`}>
+          <button key={m.id} className={`printer-card ${state}`} onClick={() => onOpen(m.id)} aria-label={`${m.name}, ${stateLabel(m,heldBySpoolside)}`}>
             <CameraFeed machine={m} live={live} />
             <span className="printer-card-body">
               <span className="printer-card-top">

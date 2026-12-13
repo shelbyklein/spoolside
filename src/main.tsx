@@ -4,7 +4,7 @@ import { BedTraining } from "./BedTraining";
 import { Dialog } from "./Dialog";
 import { useAppUpdates, RefreshAppButton } from "./AppUpdates";
 import { FloatingSpool } from "./FloatingSpool";
-import { OrderQueue } from "./OrderQueue";
+import { OrderQueue, remainingUnits } from "./OrderQueue";
 import { materialName } from "./FilamentManager";
 import { Supplies } from "./Supplies";
 import { PrintControls, PrintLibrary, PrintUploadButton, useRepeats, RepeatCard } from "./PrintControls";
@@ -215,7 +215,12 @@ function App() {
       initialSpools,
       !remote,
     );
-  const machines = remote ? live.data.machines : demoMachines,
+  const machines:Machine[] = remote ? live.data.machines.map(m=>{
+    const sending=live.data.printQueue?.some(row=>row.group?.pieces.some(p=>p.status?.printer===m.id && p.status.label==="Sending"));
+    const displayState=m.stale || !m.connected ? "Offline" : m.state==="Ready" ? sending ? "Sending" :
+      dispatch.held?.some(h=>h.printer===m.id) ? "Bed held" : undefined : undefined;
+    return {...m,displayState};
+  }) : demoMachines,
     jobs = remote ? live.data.jobs : demoJobs,
     orders = remote ? live.data.orders : demoOrders,
     spools = remote ? live.data.spools : demoSpools;
@@ -605,12 +610,21 @@ function App() {
   const heldBySpoolside = new Set(watch.watches.filter((w) => !w.ended && w.alert?.paused).map((w) => w.printer));
   const pausedPrinters = remote ? pausedByPrinter(machines, heldBySpoolside) : [];
   const needsCount = (dispatch.warnings?.length || 0) + watch.watches.filter((w) => !w.ended && w.alert).length + (dispatch.held?.length || 0) + (pausedPrinters.length ? 1 : 0) + dispatch.offers.length + (watch.watches.some((w) => w.ended && !w.outcome) ? 1 : 0);
+  const inspectPiece=(action:string,id?:string)=>{
+    if(action==="library") return goTo("/library/sliced");
+    if(action==="spools") return setTab("Supplies");
+    if(action==="review") return setTab("Printers");
+    if(id) openDetail(id);
+  };
   const needs = (water = false) => remote ? <NeedsYou water={water} count={needsCount}>
     <BedWarnings warnings={dispatch.warnings || []} refresh={refreshFarm} notify={notify} />
-    <WatchAttention watches={watch.watches} refresh={refreshFarm} notify={notify} />
-    <OfferCards offers={[]} held={dispatch.held} onTeach={teachBed} onRecheck={recheckBed} onPrint={printOffer} onDismiss={dismissOffer} />
+    <WatchAttention watches={watch.watches.filter(w=>!w.ended)} refresh={refreshFarm} notify={notify} />
     <PausedRow machines={pausedPrinters} notify={notify} refresh={refreshFarm} />
+    <OfferCards offers={[]} held={dispatch.held} onTeach={teachBed} onRecheck={recheckBed} onPrint={printOffer} onDismiss={dismissOffer} />
+    <WatchAttention watches={watch.watches.filter(w=>!!w.ended)} refresh={refreshFarm} notify={notify}/>
+    {!!dispatch.offers.length && <details className="optional-work"><summary>Available printers ({dispatch.offers.length})</summary>
     <OfferCards offers={dispatch.offers} onPrint={printOffer} onDismiss={dismissOffer} />
+    </details>}
   </NeedsYou> : null;
   return (
     <div className="app">
@@ -626,7 +640,7 @@ function App() {
         <nav aria-label="Main navigation">
           {tabs.filter((t) => wideScreen || !(t.name in MORE_TABS)).map((t) => {
             const current = tab === t.name || (t.name === "PlayCase" && ["Orders","Library"].includes(tab));
-            const queued = remote ? (live.data.printQueue || []).length : queueJobs.length;
+            const queued = remote ? remainingUnits(live.data.printQueue || []) : queueJobs.length;
             return (
             <React.Fragment key={t.name}>
             <button
@@ -692,7 +706,7 @@ function App() {
       )}
       <main>
         {!wideScreen && tab === "Overview" ? (
-          <WaterHome tools={remote ? <><ClaudeButton compact />{overviewUploads}</> : overviewUploads} bedsToClear={(dispatch.held || []).map(h => h.printer)} attention={<>{remote && <NotificationSettings compact />}{needs(true)}{remote && <HomeNotes water orders={orders} openOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} notify={notify} />}</>} machines={machines} orders={overviewOrders} loading={!!placeholder} banner={loadBanner} stale={stale} openPrinter={setSelected} openOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} go={(t) => { setSelected(null); setFocusedOrder(null); setTab(t); }} />
+          <WaterHome tools={remote ? <><ClaudeButton compact />{overviewUploads}</> : overviewUploads} bedsToClear={(dispatch.held || []).map(h => h.printer)} attention={<>{needs(true)}{remote && <NotificationSettings compact />}{remote && <HomeNotes water orders={orders} openOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} notify={notify} />}</>} machines={machines} orders={overviewOrders} loading={!!placeholder} banner={loadBanner} stale={stale} openPrinter={setSelected} openOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} go={(t) => { setSelected(null); setFocusedOrder(null); setTab(t); }} />
         ) : (
         <div className={["Overview", "Queue", "Printers", "Orders"].includes(tab) && stale ? "main-content stale" : "main-content"} onClickCapture={blockWhenStale}>
           <div className="page-heading">
@@ -755,12 +769,11 @@ function App() {
           <div className={tab === "Overview" ? "overview-split" : undefined}>
           {tab === "Overview" && (
             <div className="overview-main">
-            {remote && <NotificationSettings compact />}
-            {/* What needs you leads, then reminders, then the queue and the orders it comes from. */}
             {needs()}
+            {remote && <NotificationSettings compact />}
             {remote && tablet && <PrinterStrip placeholder={placeholder} machines={printerSort.sort(machines)} live={remote} onOpen={openDetail} heldBySpoolside={heldBySpoolside} onAll={() => setTab("Printers")} />}
             {remote && <HomeNotes orders={orders} openOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} notify={notify} />}
-            {remote && <OrderQueue entries={live.data.printQueue || []} orders={orders} machines={machines} abbreviated={tab === "Overview"} onPrint={printOrder!} onOpen={() => setTab("Queue")} onOpenOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} placeholder={placeholder} control={placeholder ? undefined : <AutoPrintSwitch auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />} />}
+            {remote && <OrderQueue inspect={inspectPiece} entries={live.data.printQueue || []} orders={orders} machines={machines} abbreviated={tab === "Overview"} onPrint={printOrder!} onOpen={() => setTab("Queue")} onOpenOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} placeholder={placeholder} control={placeholder ? undefined : <AutoPrintSwitch auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />} />}
             <section className="overview-orders" aria-label="PlayCase orders overview">
               <div className="section-top">
                 <div><h2>PlayCase orders <span className="order-count">{placeholder ? "—" : overviewOrders.length}</span></h2></div>
@@ -782,6 +795,10 @@ function App() {
           )}
           {(tab === "Printers" || (tab === "Overview" && !remote)) && (
             <div className="fleet-column">
+              {tab==="Printers" && remote && !wideScreen && machines.length>0 && <div className="farm-strip">
+                {machines.map(m=><button key={m.id} onClick={()=>openDetail(m.id)} aria-label={"Inspect "+m.name}><strong>{m.name}</strong><span>{stateLabel(m,heldBySpoolside)}{m.state==="Printing"?" "+m.progress+"%":""}</span></button>)}
+                <button onClick={()=>document.querySelector(".printer-card")?.scrollIntoView({block:"center"})}>Cameras ↓</button>
+              </div>}
               {tab === "Printers" && needs()}
               <div className="fleet-heading">
                 <h2>
@@ -817,7 +834,7 @@ function App() {
             <div
               className={tab === "Overview" && !remote ? "bottom-grid" : "single-section"}
             >
-              {tab !== "Supplies" && (remote ? <OrderQueue entries={live.data.printQueue || []} orders={orders} machines={machines} abbreviated={tab === "Overview"} onPrint={printOrder!} onOpen={() => setTab("Queue")} onOpenOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} placeholder={placeholder} control={placeholder ? undefined : <AutoPrintSwitch auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />} /> : queue)}
+              {tab !== "Supplies" && (remote ? <OrderQueue inspect={inspectPiece} entries={live.data.printQueue || []} orders={orders} machines={machines} abbreviated={tab === "Overview"} onPrint={printOrder!} onOpen={() => setTab("Queue")} onOpenOrder={(id) => { setFocusedOrder(id); setTab("Orders"); }} placeholder={placeholder} control={placeholder ? undefined : <AutoPrintSwitch auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />} /> : queue)}
               {tab === "Supplies" && remote ? <Supplies notify={notify} machines={machines}/> : tab !== "Queue" && !remote && filament}
             </div>
           )}

@@ -35,3 +35,24 @@ test('order handoffs survive restart and are removed when claimed or cancelled',
   assert.equal(prints.pending.size, 0);
  } finally { prints.close(); fs.rmSync(dir,{recursive:true,force:true}); }
 });
+
+import {explainQueue} from "./printqueue.mjs";
+test("pending, active, paused and held evidence stays per piece without dispatching",()=>{
+ const m={id:"m",name:"Membrane",connected:true,rawState:"RUNNING",state:"Printing"};
+ const cap={id:"a",name:"AMS",connected:true,rawState:"IDLE",trays:[{type:"PETG",color:"",transparent:true,slot:0}]};
+ const file={id:"f",plates:[{index:1,filaments:[{id:1,type:"PETG",color:"#8C8C90"}]}]};
+ const tag={orderId:"o",assetIds:["pad"]};
+ const run=(pending=false,ended=false)=>{
+   const pieces=["pad","cap"].map(assetId=>({assetId,done:0,needed:1,plates:[{fileId:"f",plate:1}]}));
+   const rows=[{orderId:"o",group:{pieces,key:"0:product"},blocked:"Printing now"}];
+   explainQueue(rows,[{id:"o",items:[]}],[file],[m,cap],{orderActivity:()=>pending?[]:[{...tag,printer:"m",ended}]},{pending:new Map(pending?[["m",tag]]:[])},{auto:true,held:new Map([["a",{}]])});
+   assert.equal(pieces[1].status.label,"Bed held");
+   assert.equal(pieces[1].status.slot,0);
+   return pieces[0].status.label;
+ };
+ assert.equal(run(true),"Sending");
+ assert.equal(run(),"Printing");
+ m.rawState="PAUSE";
+ assert.equal(run(),"Paused");
+ assert.equal(run(false,true),"Awaiting review");
+});
