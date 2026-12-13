@@ -150,3 +150,22 @@ test('combined plates count both halves only on the chosen line, even with an ol
   delete mixed.items[1].colorway;
   assert.equal(groupColor(mixed,plan[3]),undefined);
 });
+
+test('PlayPad frame, membrane and cover can print independently without losing per-line credits', async () => {
+  const {plateCredits} = await import('./readiness.mjs');
+  const pad = ['Top faceplate (housing)', 'Bottom faceplate', 'Combined membrane', 'cap - Without logo']
+    .map((name, i) => ({...asset('p'+i, 'Part'), name: 'PlayPad - '+name}));
+  const product = {name:'PlayPad controller', type:'Faceplate', components:pad.map(a=>({assetId:a.id,perOrder:true}))};
+  const order = {id:'o', number:'#1', commercial:'processing', items:['Blue','Green'].map(colorway=>({id:colorway, name:'PlayPad', colorway}))};
+  const files = [['p0','p1'],['p2'],['p3']].map((ids,i)=>({id:'f'+i,plates:[{index:1,coverage:ids.map(assetId=>({assetId}))}]}));
+  const greenMembrane = JSON.stringify(['p2','Green',['product']]);
+  const plan = orderPrintPlan(order,pad,[product],files,{[greenMembrane]:1});
+  assert.deepEqual(plan.map(g=>g.label),Array(2).fill(['PlayPad frame','PlayPad membrane','PlayPad cover']).flat());
+  assert.deepEqual(plan.map(g=>g.next?.fileId),['f0','f1','f2','f0',undefined,'f2']);
+  assert.equal(plan[4].done,true);
+  assert.deepEqual(plateCredits(plan,plan[0].key,files[0].plates[0],'p0'),['p0','p1']);
+  const rows = printQueue([{...order,printPlan:plan}],new Set(['o:p0','o:p1']));
+  assert.deepEqual(rows.map(r=>r.blocked),['Printing now',null,null,null,null]);
+  assert.equal(rows[4].group.label,'PlayPad cover');
+  assert.equal(new Set(plan.map(g=>g.key)).size,6);
+});

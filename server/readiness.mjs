@@ -106,7 +106,7 @@ export function orderReadiness(order, assets, assemblies, files) {
 export function orderPrintPlan(order, assets, assemblies, files, printed = {}) {
   const { groups } = orderRequirements(order, assets, assemblies), linked = platesFor(files), left = { ...printed };
   const seen = new Set();
-  return groups.map(g => {
+  return groups.flatMap(g => {
     const pieces = g.pieces.map(({ asset, needed }) => {
       const creditId = seen.has(asset.id) ? JSON.stringify([asset.id, g.item ?? g.key.split(":")[0], g.key.split(":").slice(1)]) : asset.id;
       seen.add(asset.id);
@@ -115,9 +115,30 @@ export function orderPrintPlan(order, assets, assemblies, files, printed = {}) {
       left[asset.id] = (left[asset.id] || 0) - legacy;
       return { assetId: asset.id, creditId, name: asset.name, needed, done, plates: linked.get(asset.id) || [] };
     });
-    const next = pieces.find(p => p.done < p.needed && p.plates.length) || null;
-    return { key: g.key, label: g.label, ...(g.kind ? { kind: g.kind } : {}), pieces, done: pieces.every(p => p.done >= p.needed), next: next && { assetId: next.assetId, name: next.name, ...next.plates[0] } };
+    // Split only after assigning credit IDs. Existing product counts and active
+    // print watches must still match the same piece on each order line.
+    if (g.key.endsWith(':product') && norm(g.label).startsWith('playpad')) {
+      const rows = { frame: [], membrane: [], cover: [] };
+      for (const piece of pieces) {
+        const name = piece.name + ' ' + (piece.plates[0]?.fileName || '');
+        if (/\bmembrane\b/i.test(name)) rows.membrane.push(piece);
+        else if (/\b(cap|cover|storage plate)\b/i.test(name)) rows.cover.push(piece);
+        else rows.frame.push(piece);
+      }
+      return Object.entries(rows).filter(([, parts]) => parts.length).map(([part, parts]) =>
+        printGroup({ key: g.key + ':' + part, label: 'PlayPad ' + part }, parts));
+    }
+    return [printGroup(g, pieces)];
   });
+}
+
+function printGroup({ key, label, kind }, pieces) {
+  const next = pieces.find(p => p.done < p.needed && p.plates.length);
+  return {
+    key, label, ...(kind ? { kind } : {}), pieces,
+    done: pieces.every(p => p.done >= p.needed),
+    next: next ? { assetId: next.assetId, name: next.name, ...next.plates[0] } : null,
+  };
 }
 
 // A combined plate can make several pieces, but only for the selected order line.
