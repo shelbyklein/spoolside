@@ -273,8 +273,8 @@ export class PrintWatcher {
   }
   // Order pieces still printing ("orderId:assetId"), so they aren't offered twice.
   orderActivity() {
-    return this.db.prepare("SELECT printer, order_id, assets, ended FROM print_watches WHERE order_id IS NOT NULL AND (ended IS NULL OR (credited=0 AND outcome IS NULL AND ended>?)) ORDER BY started DESC").all(this.now() - 3 * 24 * 60 * MINUTE)
-      .map(row => ({printer:row.printer, orderId:row.order_id, assetIds:JSON.parse(row.assets || "[]"), ended:row.ended}));
+    return this.db.prepare("SELECT id, printer, order_id, assets, ended FROM print_watches WHERE order_id IS NOT NULL AND (ended IS NULL OR (credited=0 AND outcome IS NULL AND ended>?)) ORDER BY started DESC").all(this.now() - 3 * 24 * 60 * MINUTE)
+      .map(row => ({id:row.id, printer:row.printer, orderId:row.order_id, assetIds:JSON.parse(row.assets || "[]"), ended:row.ended}));
   }
   inFlight() {
     const out = new Set();

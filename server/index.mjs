@@ -110,6 +110,7 @@ const calibrator = new Calibrator(process.env.SPOOLSIDE_DB || "/data/spoolside.s
   bedCheck: process.env.ANTHROPIC_API_KEY ? claudeBedCheck(process.env.ANTHROPIC_API_KEY, MODELS) : null,
   reference: (serial) => dispatcher.context(serial),
 });
+dispatcher.calibrationState = serial => calibrator.displayState(serial);
 dispatcher.calibrationHeld = (serial) => calibrator.held(serial);
 repeater.held = (serial) => calibrator.held(serial);
 const calibrateTimer = setInterval(() => calibrator.tick().catch(() => {}), 30000);

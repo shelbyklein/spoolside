@@ -1,3 +1,4 @@
+import { colorFamily } from "../server/colorway.mjs";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Machine } from "./live-workspace";
@@ -67,7 +68,7 @@ const grams = (n: number) => `≈ ${n.toLocaleString()} g`;
 const LOW = 15; // percent left at which a spool counts as running low
 
 // Filament page: every spool loaded in a printer, kept current by the AMS (RFID spools report what's left).
-export function LoadedInPrinters({ machines }: { machines: Machine[] }) {
+export function LoadedInPrinters({ machines, prices }: { machines: Machine[]; prices?:Record<string,string> }) {
   const phone = usePhone();
   // Each printer's spools fold to one line; collapsed by default on a phone, open on a wider screen.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -108,9 +109,12 @@ export function LoadedInPrinters({ machines }: { machines: Machine[] }) {
                         {s.empty ? (s.key === "external" ? "Not set in the printer" : "Empty") : s.name}
                         <small>
                           {s.label}
+                          {!s.empty && " · "+((tray || m.external)?.transparent ? "transparent" : s.color ? colorFamily(s.color) : "unknown color")}
+                          {!s.empty && s.remain==null && tray?.grams==null && " · remaining unknown"}
                           {s.feeding ? " · feeding" : ""}
                           {low ? " · running low" : ""}
                         </small>
+                        {!s.empty && <small>{prices?.[tray?.materialId || ""] || "No replacement quote"}</small>}
                       </span>
                       {tray?.grams != null ? <span className="spool-remain">{grams(tray.grams)}</span> : s.remain != null ? <span className="spool-remain">{s.remain}%</span> : null}
                     </li>

@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FileCheck2, FileX2 } from 'lucide-react';
+import { Box, Smartphone, Layers, Eye, EyeOff, FileCheck2, FileX2 } from 'lucide-react';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {DEFAULT_PART_COLOR} from './colors';
 import {mergePlacement} from './placement';
@@ -192,15 +192,31 @@ function chipStyle(color?:string){
 
 // Static image of the assembled parts for list cards; renders once when missing or outdated.
 function AssemblySnapshot({assembly,parts,onSaved,onOpen}:{assembly:Assembly;parts:SnapshotPart[];onSaved:(key:string)=>void;onOpen:()=>void}){
- const key=snapshotKey(parts),fresh=assembly.thumbKey===key,ref=useRef<HTMLButtonElement>(null),[failed,setFailed]=useState(false);
+ const renderable=parts.some(p=>p.asset.hasStl!==false);
+ const key=snapshotKey(parts),ref=useRef<HTMLButtonElement>(null);
+ const [phase,setPhase]=useState<"waiting"|"rendering"|"failed"|"ready">("waiting");
+ const [attempt,retry]=useState(0);
+ const fresh=assembly.thumbKey===key && attempt===0;
+ const Shape=assembly.type==="case"?Smartphone:assembly.type==="faceplate"?Layers:Box;
  useEffect(()=>{
-  if(fresh||failed||!ref.current||!parts.length)return;
-  const io=new IntersectionObserver(([e])=>{if(!e.isIntersecting)return;io.disconnect();requestSnapshot(assembly.id,key,parts).then(ok=>ok?onSaved(key):setFailed(true));},{rootMargin:'300px'});
-  io.observe(ref.current);return()=>io.disconnect();
- },[key,fresh,failed]);
- return <button ref={ref} className="assembly-snapshot" onClick={onOpen} aria-label={`Open ${assembly.name}`}>
-  {fresh?<img src={`/api/assemblies/${assembly.id}/thumb?k=${key}`} alt="" loading="lazy"/>:<span>{!parts.length?'No STL preview':failed?'Preview unavailable. Open the assembly to see its parts.':'Rendering preview…'}</span>}
- </button>;
+  if(fresh || !ref.current || !renderable)return;
+  let live=true;
+  const io=new IntersectionObserver(([e])=>{
+    if(!live||!e.isIntersecting)return;
+    io.disconnect();
+    setPhase("rendering");
+    requestSnapshot(assembly.id,key,parts).then(ok=>{
+      if(!live)return;
+      setPhase(ok?"ready":"failed");
+      if(ok)onSaved(key);
+    });
+  },{rootMargin:"300px"});
+  io.observe(ref.current);return()=>{live=false;io.disconnect()};
+ },[key,fresh,attempt]);
+ return <><button ref={ref} className="assembly-snapshot" onClick={onOpen} aria-label={`Open ${assembly.name}`}>
+  {(fresh || phase==="ready") && phase!=="failed"?<img src={`/api/assemblies/${assembly.id}/thumb?k=${key}&retry=${attempt}`} alt="" loading="lazy" onError={()=>setPhase("failed")}/>:<span><Shape size={26} aria-hidden="true"/><br/>{!renderable?"No STL preview":phase==="failed"?"Preview unavailable":phase==="waiting"?"Waiting for preview":"Rendering preview…"}</span>}
+ </button>
+ {phase==="failed" && renderable && <button className="text-button" onClick={()=>{setPhase("waiting");retry(n=>n+1)}}>Regenerate preview</button>}</>;
 }
 
 // Assembly cards in your order: square snapshot, name, and parts tucked in a disclosure.
@@ -217,7 +233,7 @@ function AssemblyGrid({items,search,assets,arranging,onReorder,onOpenAssembly,on
   return <section key={a.id} className={`assembly-tile${dragging===a.id?' dragging':''}${over===a.id&&dragging!==a.id?' drop-target':''}`}
    draggable={arranging} onDragStart={e=>{setDragging(a.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>{setDragging(null);setOver(null);}}
    onDragOver={e=>{if(!dragging)return;e.preventDefault();setOver(a.id);}} onDrop={e=>{e.preventDefault();if(dragging&&dragging!==a.id)move(dragging,ids.indexOf(a.id));setDragging(null);setOver(null);}}>
-   <AssemblySnapshot assembly={a} parts={parts} onSaved={key=>onThumb(a.id,key)} onOpen={()=>!arranging&&onOpenAssembly(a.id)}/>
+   <AssemblySnapshot key={snapshotKey(parts)} assembly={a} parts={parts} onSaved={key=>onThumb(a.id,key)} onOpen={()=>!arranging&&onOpenAssembly(a.id)}/>
    <h3><a href={`/library/assemblies/${a.id}`} onClick={e=>{e.preventDefault();if(!arranging)onOpenAssembly(a.id);}}>{a.name}</a></h3>
    <p>{a.type}{a.sku?` · ${a.sku}`:''}{costs[a.id]?<span className="tile-cost"> · {costLabel(costs[a.id].total,costs[a.id].complete)}</span>:null}</p>
    {arranging?<div className="arrange-buttons">

@@ -218,14 +218,14 @@ export function createApp({
     const printed = orderPrints?.all() || {};
     const orders = snapshot.orders.map(o=>({...o,printReadiness:orderReadiness(o,models,assemblies,sliced),printPlan:orderPrintPlan(o,models,assemblies,sliced,printed[o.id])}));
     const queue = printQueue(orders, reservedPieces(watcher, orderPrints));
-    explainQueue(queue, orders, sliced, printers?.snapshot() || [], watcher, orderPrints, dispatcher);
-    return {...snapshot, orders, printQueue: queue};
+    const machines = (printers?.snapshot() || []).map(m => ({...m, calibration:dispatcher?.calibrationState?.(m.id)}));
+    explainQueue(queue, orders, sliced, machines, watcher, orderPrints, dispatcher);
+    return {...snapshot, machines, orders, printQueue: queue};
   };
   app.get("/api/workspace", (_req, res) =>
     workspace
       ? res.json({
           ...withReadiness(workspace.snapshot()),
-          machines: printers?.snapshot() || [],
         })
       : res.status(503).json({ error: "Live connections unavailable" }),
   );
@@ -235,7 +235,6 @@ export function createApp({
     try {
       res.json({
         ...withReadiness(workspace.update(req.body)),
-        machines: printers?.snapshot() || [],
       });
     } catch (e) {
       res.status(e.status || 400).json({ error: e.message });
@@ -244,7 +243,7 @@ export function createApp({
   app.post("/api/sync", async (_req, res) => {
     if (!workspace) return res.sendStatus(503);
     await workspace.sync();
-    res.json({ ...withReadiness(workspace.snapshot()), machines: printers?.snapshot() || [] });
+    res.json(withReadiness(workspace.snapshot()));
   });
   app.get("/api/notifications", (req,res) => res.json({enabled:!!notifications?.enabled, publicKey:notifications?.vapid?.publicKey || null, device: notifications?.device(String(req.query.device || "")) || null}));
   app.post("/api/notifications", (req,res) => {

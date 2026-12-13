@@ -465,13 +465,13 @@ export async function cropArea(jpeg, area, pad = 0.03) {
 
 // Pure matching shared by the dispatch loop and read-only queue explanations.
 export function plateMatch(view, file, plate, colorway) {
-    const trays = (view.trays || []).filter((t) => t.materialId === MATERIAL && t.color);
-    // Every loaded spool, for plates sliced in their own colours: AMS slots, and the external spool (254).
-    // Transparent/clear spools report alpha 00 (no RGB colour), so keep any loaded spool with a type.
-    const spools = [...(view.trays || []).filter((t) => t.type), ...(view.external?.type ? [{ ...view.external, slot: 254 }] : [])];
-      const target = COLORWAYS[colorwayName(colorway)];
-      // Only spools that read as the order's colorway (a grey spool is never "close enough" to green).
-      const matching = target ? trays.filter((t) => matchesColorway(t.color, colorway)) : [];
+  const trays = (view.trays || []).filter((t) => t.materialId === MATERIAL && t.color);
+  // Every loaded spool, for plates sliced in their own colours: AMS slots, and the external spool (254).
+  // Transparent/clear spools report alpha 00 (no RGB colour), so keep any loaded spool with a type.
+  const spools = [...(view.trays || []).filter((t) => t.type), ...(view.external?.type ? [{ ...view.external, slot: 254 }] : [])];
+  const target = COLORWAYS[colorwayName(colorway)];
+  // Only spools that read as the order's colorway (a grey spool is never "close enough" to green).
+  const matching = target ? trays.filter((t) => matchesColorway(t.color, colorway)) : [];
   const slots = Math.max(...plate.filaments.map((f) => f.id));
   if (plate.filaments.every((f) => /^TPU-AMS$/i.test(f.type))) {
     // Printed in the order's colour from the AMS.

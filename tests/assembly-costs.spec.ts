@@ -77,6 +77,7 @@ test('a print can say which filament supply it is costed as', async ({ page }) =
     return route.fulfill({ json: {} });
   });
   await page.goto('/library/sliced');
+  await page.locator('.file-options summary').first().click();
   await page.getByRole('button', { name: 'Edit print details for Membranes' }).click();
   const dialog = page.getByRole('dialog', { name: 'Print details for Membranes' });
   const pick = dialog.getByLabel('Costed filament for filament 1');

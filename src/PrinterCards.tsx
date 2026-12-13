@@ -109,6 +109,7 @@ export function PrinterRows({ placeholder, machines, live, onOpen, heldBySpoolsi
 export const shortState = (m: Machine, live: boolean, heldBySpoolside?: Set<string>) => {
   if (live && (!m.connected || m.stale)) return "Offline";
   const label = stateLabel(m, heldBySpoolside);
+  if (m.displayState) return m.displayState;
   if (m.state === "Printing") return `Printing ${m.progress}% · ${m.remaining}`;
   if (m.state === "Paused") return `${label} · ${m.progress}%`;
   return label;

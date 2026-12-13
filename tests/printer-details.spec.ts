@@ -26,7 +26,7 @@ test('Tab straight after opening printer details keeps focus in the dialog', asy
   }
 });
 
-for (const [name, state] of [['Dogwood', 'Ready'], ['Alder', 'Printing']]) {
+for (const [name, state] of [['Dogwood', 'Bed held'], ['Alder', 'Printing']]) {
   test(`${name} details fit at 1440 x 900 with the sections closed`, async ({ browser }) => {
     const { page } = await setup(browser);
     await page.getByRole('button', { name: `${name}, ${state}` }).click();

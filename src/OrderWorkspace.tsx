@@ -192,7 +192,7 @@ export function Orders({ live = false, openOrderId, orders, availableOrders = []
           <div className="empty">
             <Search />
             <h3>No orders found</h3>
-            <button className="text-button" onClick={() => { setSearch(""); setFilter("All orders"); }}>Clear filters</button>
+            <button className="text-button" onClick={() => { setSearch(""); setFilter("All orders"); setStage("All"); }}>Clear filters</button>
           </div>
         )}
         {visible.map((order) => {

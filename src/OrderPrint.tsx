@@ -12,7 +12,7 @@ import { NeedIcon, NeedPhoto, NeedRow } from "./NeedsYou";
 // Shared with the server's print offers, so both agree on which spool is the order's color.
 import { COLORWAYS, colorFamily, colorwayName, deltaE, matchesColorway } from "../server/colorway.mjs";
 import { failure, type Notify } from "./Toast";
-const idle = (m: Machine) => !!m.connected && !m.stale && ["IDLE", "FINISH", "FAILED"].includes(m.rawState || "");
+const idle = (m: Machine) => !["Sending","Calibrating"].includes(m.displayState || "") && !!m.connected && !m.stale && ["IDLE", "FINISH", "FAILED"].includes(m.rawState || "");
 export const colorwayOf = (order: Order) => order.items.find((i) => i.colorway)?.colorway || "";
 const groupTitle = (g: PrintGroup) => `Print ${g.label}`;
 
@@ -20,7 +20,7 @@ const family = (t: string) => t.replace(/-AMS$/i, "").split(/[\s-]/)[0].toUpperC
 const WRONG_MATERIAL = 1e6;
 const WRONG_COLOR = 1e3; // more than any real colour difference
 const clearPlaceholder = (hex?: string) => !hex || colorFamily(hex) === "grey" || colorFamily(hex) === "white";
-const isClearSpool = (t: { color?: string; transparent?: boolean }) => !t.color || (!!t.transparent && clearPlaceholder(t.color));
+const isClearSpool = (t: { color?: string; transparent?: boolean }) => !!t.transparent && clearPlaceholder(t.color);
 function closestTrayForFilament(m: Machine, f: { type: string; color?: string }, pinned = false) {
   const loaded = (m.trays || []).filter((t) => t.type);
   const off = (t: { type: string; color: string; transparent?: boolean }) => {
@@ -97,8 +97,8 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   // Pick the best printer once the plate's material is known, unless you've chosen one (or an offer did).
   const [picked, setPicked] = useState(!!suggested);
   useEffect(() => {
-    if (!picked && ranked[0] && (plate || files)) setPrinterId(ranked[0].m.id);
-  }, [ranked, plate, files]);
+    if (!picked && ranked[0] && plate) {setPrinterId(ranked[0].m.id);setPicked(true);}
+  }, [picked, ranked, plate]);
   const printer = machines.find((m) => m.id === printerId);
   const trays = (printer?.trays || []).filter((t) => t.type);
   const [mapping, setMapping] = useState<number[]>([]);
@@ -123,8 +123,10 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   const [photo,setPhoto]=useState(""), [skipping,setSkipping]=useState(false);
   const selection=useSelection(printer,plate?.filaments,mapping,useAms,colorway, !ordered && file?.printer===printerId);
   useEffect(()=>{setHeld(null);setPhoto("")},[selection.key]);
+  const single=plate?.filaments.length===1 ? plate.filaments[0] : null;
+  const correction=printer && useAms && single && selection.warnings.length ? ranked.find(r=>r.m.id===printer.id)?.best : null;
   const send = async (anyway = false) => {
-    if (sending || !(await selection.approve())) return;
+    if (!printer || !idle(printer) || sending || !(await selection.approve())) return;
     setSkipping(anyway || !checkBed);
     setSending(true);
     setHeld(null);
@@ -152,7 +154,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
           <img src={`/api/library/${next.fileId}/preview.png`} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
           <span>
             <strong>{next.name}</strong>
-            <small>{next.fileName}</small>
+            {next.fileName!==next.name && <small>{next.fileName}</small>}
             {colorway && <small><span className="color-dot" style={{ background: target || "#ccc" }} /> {colorway}</small>}
           </span>
         </div>
@@ -162,7 +164,8 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
           <>
             <label>
               Printer
-              <select value={printerId} onChange={(e) => { setPicked(true); setPrinterId(e.target.value); }}>
+              <select value={printerId} disabled={sending} onChange={(e) => { setPicked(true); setPrinterId(e.target.value); }}>
+                {!ranked.some(r=>r.m.id===printerId) && <option value={printerId} disabled>Choose an available printer</option>}
                 {ranked.map(({ m, best }) => (
                   <option key={m.id} value={m.id}>{m.name}{best ? `${best.off >= WRONG_MATERIAL ? ` (no ${family(material)} loaded)` : best.off >= WRONG_COLOR ? (colorway ? ` (no ${colorway.toLowerCase()} loaded)` : " (different color)") : ""}` : " · external spool"}</option>
                 ))}
@@ -182,9 +185,12 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
               </>;
             })()}
             {selection.warnings.map((w,i)=><p key={i} className="order-print-warn">{w}</p>)}
+          {single && correction && correction.off<WRONG_COLOR && correction.tray.slot!==mapping[single.id-1] && <button className="secondary" onClick={()=>{
+            const nextMap=[...mapping];nextMap[single.id-1]=correction.tray.slot;setMapping(nextMap);
+          }}>Use slot {correction.tray.slot+1}</button>}
           <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
             <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
-            <button className="primary" disabled={sending || selection.invalid || !plate} onClick={() => send()}>
+            <button className="primary" disabled={sending || !printer || !idle(printer) || selection.invalid || !plate} onClick={() => send()}>
               <Play size={16} /> {sending ? (skipping ? "Starting…" : "Checking the bed…") : `Start print on ${printer?.name || "printer"}`}
             </button>
             {held && photo && <img className="held-photo" alt="Bed at the time of the check" src={"data:image/jpeg;base64,"+photo}/>}{held && <BedHeld reason={held} busy={sending} onAnyway={() => send(true)} />}
@@ -194,7 +200,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   );
 }
 
-export type Offer = { id: string; printer: string; printerName: string; orderId: string; orderNumber: string; group: string; groupLabel: string; pieceName: string; colorway: string; slot: number; autoBlocked: string | null };
+export type Offer = { fileId?:string; plate?:number; id: string; printer: string; printerName: string; orderId: string; orderNumber: string; group: string; groupLabel: string; pieceName: string; colorway: string; slot: number; autoBlocked: string | null };
 export type Held = { printer: string; printerName: string; reason: string };
 type Dispatch = { auto: boolean; vision: boolean; offers: Offer[]; held?: Held[]; warnings?: BedWarning[]; available?: {orderId: string; printer: string; printerName: string}[] };
 
@@ -223,7 +229,7 @@ export function useDispatch(enabled: boolean) {
   return { ...data, refresh, dismiss: (printer: string) => post(`/api/dispatch/${printer}/dismiss`), recheck: (printer: string) => post(`/api/dispatch/${printer}/recheck`), setAuto: (on: boolean) => {
     // Show the change right away; the server's answer settles it.
     setData((d) => ({ ...d, auto: on }));
-    return post("/api/dispatch/auto", { on }).catch((e) => { refresh(); throw e; });
+    return post("/api/dispatch/auto", { on }).catch((e) => { setData(d=>({...d,auto:!on}));refresh(); throw e; });
   } };
 }
 

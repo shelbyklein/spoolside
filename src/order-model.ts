@@ -36,7 +36,7 @@ export type PrintGroup = {
   /** "item": put together by hand and ticked off, not printed. */
   kind?: "item";
   done: boolean;
-  pieces: { status?: {label:string; name?:string; printer?:string; slot?:number; action:"review"|"order"|"printer"|"spools"|"library"; seen?:string}; assetId: string; name: string; needed: number; done: number; plates: { fileId: string; fileName: string; plate: number }[] }[];
+  pieces: { status?: {label:string; reviewId?:string; name?:string; printer?:string; slot?:number; action:"review"|"order"|"printer"|"spools"|"library"; seen?:string}; assetId: string; name: string; needed: number; done: number; plates: { fileId: string; fileName: string; plate: number }[] }[];
   next: { assetId: string; name: string; fileId: string; fileName: string; plate: number } | null;
 };
 export type Order = {

@@ -217,8 +217,8 @@ function App() {
     );
   const machines:Machine[] = remote ? live.data.machines.map(m=>{
     const sending=live.data.printQueue?.some(row=>row.group?.pieces.some(p=>p.status?.printer===m.id && p.status.label==="Sending"));
-    const displayState=m.stale || !m.connected ? "Offline" : m.state==="Ready" ? sending ? "Sending" :
-      dispatch.held?.some(h=>h.printer===m.id) ? "Bed held" : undefined : undefined;
+    const displayState=m.stale || m.connected===false ? "Offline" : m.calibration || (m.state==="Ready" ? sending ? "Sending" :
+      dispatch.held?.some(h=>h.printer===m.id) ? "Bed held" : undefined : undefined);
     return {...m,displayState};
   }) : demoMachines,
     jobs = remote ? live.data.jobs : demoJobs,
@@ -237,6 +237,10 @@ function App() {
   const [printing, setPrinting] = useState<{ orderId: string; group: PrintGroup; printer?: string } | null>(null);
   const printOffer = (o: Offer) => {
     const group = orders.find((x) => x.id === o.orderId)?.printPlan?.find((g) => g.key === o.group);
+    if (group?.next && o.fileId && (group.next.fileId!==o.fileId || group.next.plate!==o.plate)) {
+      notify("This offer is for a different plate. Open the queue to check the next piece.",{kind:"error"});
+      return;
+    }
     if (group?.next) setPrinting({ orderId: o.orderId, group, printer: o.printer });
     else notify("That order changed. Refresh and try again.", { kind: "error" });
   };
@@ -611,9 +615,9 @@ function App() {
   const pausedPrinters = remote ? pausedByPrinter(machines, heldBySpoolside) : [];
   const needsCount = (dispatch.warnings?.length || 0) + watch.watches.filter((w) => !w.ended && w.alert).length + (dispatch.held?.length || 0) + (pausedPrinters.length ? 1 : 0) + dispatch.offers.length + (watch.watches.some((w) => w.ended && !w.outcome) ? 1 : 0);
   const inspectPiece=(action:string,id?:string)=>{
-    if(action==="library") return goTo("/library/sliced");
+    if(action==="library") return goTo(id && /^[0-9a-f-]{36}$/.test(id) ? "/library/"+id : "/library/sliced");
     if(action==="spools") return setTab("Supplies");
-    if(action==="review") return setTab("Printers");
+    if(action==="review") return goTo("/printers"+(id?"?rate="+encodeURIComponent(id):""));
     if(id) openDetail(id);
   };
   const needs = (water = false) => remote ? <NeedsYou water={water} count={needsCount}>

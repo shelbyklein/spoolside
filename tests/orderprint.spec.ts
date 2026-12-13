@@ -29,7 +29,7 @@ test('order rows print their case and faceplates on the best-matching printer', 
       const body = route.request().postDataJSON();
       posts.push([url.pathname, body]);
       // The camera holds the first start; "start anyway" goes through.
-      if (url.pathname.endsWith('/print') && !body.bedClear) return route.fulfill({ status: 409, json: { error: 'The camera sees something on the bed: A grey case is still on the plate.', bed: true } });
+      if (url.pathname.endsWith('/print') && !body.bedClear) return route.fulfill({ status: 409, json: { error: 'The camera sees something on the bed: A grey case is still on the plate.', image: pixel.toString('base64'), bed: true } });
       return route.fulfill({ json: { ok: true } });
     }
     if (url.pathname === '/api/watches') return route.fulfill({ json: { vision: false, watches: [] } });
@@ -72,6 +72,7 @@ test('order rows print their case and faceplates on the best-matching printer', 
   await start.click();
   const held = dialog.getByRole('alert');
   await expect(held).toContainText('A grey case is still on the plate.');
+  await expect(dialog.locator('.held-photo')).toHaveAttribute('src','data:image/jpeg;base64,'+pixel.toString('base64'));
   await dialog.screenshot({ path: 'handoff/spoolside-bed-held.png' });
   expect(posts[0]).toEqual(['/api/orders/o1/print', { group: '0:case', printer: 'red', plate: 'f-case:1', useAms: true, amsMapping: [1], bedLevelling: true, bedClear: false }]);
   await held.getByRole('button', { name: 'The bed is clear, start anyway' }).click();

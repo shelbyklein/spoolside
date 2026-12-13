@@ -3,6 +3,7 @@ import type { Order, Job, PrintGroup } from "./order-model";
 import { confirmAction } from "./Confirm";
 export type Machine = {
   displayState?: string;
+  calibration?: string | null;
   id: string;
   name: string;
   state: string;

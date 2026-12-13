@@ -30,7 +30,8 @@ export function OrderQueue({ inspect, entries, orders, machines = [], abbreviate
     {placeholder && <Skeleton rows={3} still={placeholder === 'unavailable'} />}
     {!placeholder && !entries.length && <p className="queue-empty">No order prints waiting. New processing orders appear here automatically.</p>}
     {shown.map(({ order, entries: list }) => {
-      const colorway = order.items.find(i => i.colorway)?.colorway || '';
+      const colors = [...new Set(order.items.map(i=>i.colorway).filter(Boolean))];
+      const colorway = colors.length===1 ? colors[0] || '' : '';
       const review = list.every(e => /review/i.test(e.blocked || ''));
       const printable = list.some(e => !e.blocked && e.group?.next);
       const missingColor = !list.some(e=>e.group?.pieces.some(p=>p.status)) && printable && colorway && COLORWAYS[colorwayName(colorway)] && machines.length > 0 && !loaded(colorway);
@@ -51,13 +52,13 @@ export function OrderQueue({ inspect, entries, orders, machines = [], abbreviate
             const detailed=group?.pieces.some(p=>p.status);
             const left = detailed ? "" : group?.pieces.filter(p => p.done < p.needed).map(p => p.name.replace(new RegExp(`^${pieceLabel(group)}\\s*[-–]\\s*`, 'i'), '')).join(' · ');
             return <div className="order-queue-row" key={`${entry.orderId}:${group?.key || i}`} aria-label={`${order.number} ${group?.label || 'review'}`}>
-              <div className="queue-required"><strong>{pieceLabel(group)}</strong><span>{total ? `${done}/${total}` : ''}{left ? `${total ? ' · ' : ''}${left}` : ''}</span>{detailed && group?.pieces.map((p,index)=>{
+              <div className="queue-required"><strong>{pieceLabel(group)}{colors.length>1 && group && order.items[Number(group.key.split(":")[0])]?.colorway ? " · "+order.items[Number(group.key.split(":")[0])].colorway : ""}</strong><span>{total ? `${done}/${total}` : ''}{left ? `${total ? ' · ' : ''}${left}` : ''}</span>{detailed && group?.pieces.map((p,index)=>{
                 const s=p.status;
                 const where=s?.name && [s.name,s.slot===254?"External":s.slot!=null?"Slot "+(s.slot+1):""].filter(Boolean).join(" · ");
                 return <div className="piece-status" key={index}>
                   <b>{p.name} {p.needed>1 && (p.done+"/"+p.needed)}</b>
-                  {s ? <button className="text-button" onClick={()=>s.action==="order"?onOpenOrder?.(order.id):inspect(s.action,s.printer)}>
-                    {[s.label, where, s.action==="library"?"Link asset":s.action==="spools"?"View spools":s.action==="review"?"Review":"View"].filter(Boolean).join(" · ")} →</button> : "Printed"}
+                  {s ? <button className="text-button" onClick={()=>s.action==="order"?onOpenOrder?.(order.id):inspect(s.action,s.action==="library"?p.assetId:s.action==="review"?s.reviewId:s.printer)}>
+                    {[s.label, where, s.action==="library"?"Link asset":s.action==="spools"?"View spools":s.action==="review"?"Review":"View"].filter(Boolean).join(" · ")} →</button> : p.done>=p.needed?"Printed":"Checking status"}
                 </div>
               })}
               {!detailed && entry.missing.length > 0 && <small className="queue-blocked">Missing sliced plate: {entry.missing.join(', ')}</small>}</div>

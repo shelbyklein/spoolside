@@ -56,3 +56,25 @@ test("pending, active, paused and held evidence stays per piece without dispatch
  assert.equal(run(),"Paused");
  assert.equal(run(false,true),"Awaiting review");
 });
+
+test("queue explanations prefer usable machines and never call the scheduler",()=>{
+ const files=Array.from({length:55},(_,i)=>({id:String(i),plates:[{index:1,filaments:[{type:"PETG",color:"#8C8C90",id:1}]}]}));
+ const fleet=Array.from({length:5},(_,i)=>({id:String(i),name:"AMS "+i,connected:true,rawState:"IDLE",trays:[{slot:0,type:"PETG",color:"",transparent:true}]}));
+ const dispatcher={auto:true,held:new Map([["0",{}]]),candidate:assert.fail,plans:assert.fail,checkBedNow:assert.fail};
+ const check=()=>{
+   const rows=files.map(f=>({orderId:"o",group:{key:f.id+":product",pieces:[{assetId:f.id,done:0,needed:1,plates:[{fileId:f.id,plate:1}]}]}}));
+   explainQueue(rows,[{id:"o",items:[]}],files,fleet,null,null,dispatcher);
+   return rows.map(r=>r.group.pieces[0].status);
+ };
+ assert.ok(check().every(s=>s.printer==="1"&&s.label==="Queued"));
+ fleet[1].calibration="Calibration due";fleet[2].connected=false;fleet[3].rawState="RUNNING";
+ assert.ok(check().every(s=>s.printer==="4"));
+ for(const printer of fleet)printer.trays[0]={slot:0,type:"PETG",color:"#E05028"};
+ assert.ok(check().every(s=>s.action==="spools"));
+});
+
+test("duplicate PlayPads do not get attributed to an invented line",()=>{
+ const rows=[0,1].map(i=>({orderId:"o",group:{...group("cap"),key:i+":product"}}));
+ explainQueue(rows,[{id:"o",items:[]}],[],[],null,{pending:new Map([["p",{orderId:"o",assetIds:["cap"]}]])});
+ assert.ok(rows.every(r=>r.group.activity==="Checking status"));
+});

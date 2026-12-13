@@ -30,7 +30,7 @@ test('a delayed load shows placeholders, never empty messages or zero counts, th
     await noEmptyMessages(page);
     release();
     await expect(page.locator('[data-skeleton]')).toHaveCount(0);
-    if (path !== '/printers') await expect(page.getByText(farm.workspace.orders[0].number).first()).toBeVisible();
+    if (path !== '/printers') await expect(page.getByText(farm.workspace.orders[0].number).filter({visible:true}).first()).toBeVisible();
     else await expect(page.getByRole('button', { name: 'Alder, Printing' })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0);
     await page.waitForLoadState('networkidle');

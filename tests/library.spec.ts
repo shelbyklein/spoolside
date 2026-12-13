@@ -56,7 +56,7 @@ test('sliced prints are a library section with editable per-plate asset coverage
  await expect(page.locator('.plate-assets .part-chip')).toHaveText('iPhone 13 Case');await page.reload();await expect(page.locator('.plate-assets .part-chip')).toHaveText('iPhone 13 Case');
  await page.locator('.sliced-card').hover();
  await page.locator('.sliced-card').screenshot({path:'handoff/spoolside-sliced-card-icons.png'});
- await page.getByRole('button',{name:'Edit print details for 13 plate'}).click();
+ await page.locator('.file-options summary').first().click();await page.getByRole('button',{name:'Edit print details for 13 plate'}).click();
  const details=page.getByRole('dialog',{name:'Print details for 13 plate'});
  await details.getByLabel('Print name').fill('Touch pins');
  await details.getByLabel('Pieces per print').fill('144');

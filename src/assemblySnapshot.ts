@@ -20,7 +20,7 @@ export function snapshotKey(parts: SnapshotPart[]) {
 
 const buffers = new Map<string, Promise<ArrayBuffer>>();
 const stl = (id: string) => {
-  if (!buffers.has(id)) buffers.set(id, fetch(`/api/assets/${id}/stl`).then((r) => { if (!r.ok) throw Error("STL unavailable"); return r.arrayBuffer(); }));
+  if (!buffers.has(id)) buffers.set(id, fetch(`/api/assets/${id}/stl`).then((r) => { if (!r.ok) throw Error("STL unavailable"); return r.arrayBuffer(); }).catch(error=>{buffers.delete(id);throw error}));
   return buffers.get(id)!;
 };
 
@@ -79,6 +79,7 @@ export function requestSnapshot(assemblyId: string, key: string, parts: Snapshot
     const job = chain.then(() => render((png) => fetch(`/api/assemblies/${assemblyId}/thumb`, { method: "PUT", headers: { "Content-Type": "image/png", "X-Thumb-Key": key }, body: png }), parts)).catch(() => false);
     chain = job;
     pending.set(id, job);
+    void job.finally(()=>pending.delete(id));
   }
   return pending.get(id)!;
 }
