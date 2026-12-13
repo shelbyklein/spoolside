@@ -28,7 +28,7 @@ import { notify, failure, Toasts } from "./Toast";
 import { confirmAction, ConfirmHost } from "./Confirm";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { LayoutDashboard, Printer, Layers3, Ellipsis, Disc3, Settings, ArrowUpRight, Plus, Pause, Play, WifiOff, RefreshCw, Boxes, Clock3, Download, CircleHelp, RotateCcw, ArrowUp, Trash2, ShoppingBag, Upload } from "lucide-react";
+import { LayoutDashboard, Printer, Layers3, Ellipsis, Disc3, Settings, ArrowLeft, ArrowUpRight, Plus, Pause, Play, WifiOff, RefreshCw, Boxes, Clock3, Download, CircleHelp, RotateCcw, ArrowUp, Trash2, ShoppingBag, Upload } from "lucide-react";
 import "@fontsource/dm-sans/latin-400.css";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-600.css";
@@ -993,7 +993,12 @@ function App() {
           title={current.name}
           label={`${current.name} details`}
           closeLabel="Close printer details"
-          headExtra={<span className={`pill ${heldBySpoolside.has(current.id) ? "red" : current.state === "Paused" ? "blue" : current.state === "Printing" ? "teal" : ["Error", "Offline"].includes(current.state) ? "red" : ""}`}>{stateLabel(current, heldBySpoolside)}</span>}
+          headExtra={<>
+            <button type="button" className="text-button detail-back" onClick={() => setSelected(null)}>
+              <ArrowLeft size={18} aria-hidden="true" /> Back to workspace
+            </button>
+            <span className={`pill ${heldBySpoolside.has(current.id) ? "red" : current.state === "Paused" ? "blue" : current.state === "Printing" ? "teal" : ["Error", "Offline"].includes(current.state) ? "red" : ""}`}>{stateLabel(current, heldBySpoolside)}</span>
+          </>}
           onClose={() => setSelected(null)}
         >
             <p className="detail-sub">
@@ -1046,9 +1051,6 @@ function App() {
             {remote && <BedCheckSettings printer={current.id} name={current.name} notify={notify} onTeach={() => teachBed(current.id, current.name)} canTeach={!!current.connected && !current.stale && ["IDLE","FINISH","FAILED"].includes(current.rawState || "")} />}
             {remote && <RecentPrints printer={current.id} recent={watch.recent || []} refresh={() => { watch.refresh(); live.retry(); dispatch.refresh(); }} notify={notify} />}
             {(!remote || current.error) && <p className="detail-note">{remote ? current.error : "These readings are examples. Live printer controls will be available after a bridge is connected."}</p>}
-            <button className="text-button" onClick={() => setSelected(null)}>
-              Back to workspace
-            </button>
         </Dialog>
       )}
       {printing && printingOrder && printing.group.next && (

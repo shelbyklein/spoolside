@@ -66,3 +66,17 @@ test('Bed check and Start a print fold open with their content and a summary whe
   await dialog.getByLabel('File').selectOption({ index: 2 });
   await expect(dialog.getByRole('button', { name: 'Start print' })).toBeVisible();
 });
+
+test('Back to workspace stays above the printer while scrolling on a phone', async ({ browser }) => {
+  const { page } = await setup(browser, 390, 844);
+  await page.getByRole('button', { name: /^Alder, / }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Alder details' });
+  const back = dialog.getByRole('button', { name: 'Back to workspace' });
+  await expect(back.locator('svg')).toBeVisible();
+  const pos = (await back.boundingBox())!;
+  expect(pos.y + pos.height).toBeLessThanOrEqual((await dialog.locator('h2').boundingBox())!.y);
+  await dialog.locator('.dialog-body').evaluate(el => el.scrollTop = el.scrollHeight);
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.click();
+  await expect(dialog).toBeHidden();
+});
