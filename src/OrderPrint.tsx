@@ -13,7 +13,6 @@ import { NeedIcon, NeedPhoto, NeedRow } from "./NeedsYou";
 import { COLORWAYS, colorFamily, colorwayName, deltaE, matchesColorway } from "../server/colorway.mjs";
 import { failure, type Notify } from "./Toast";
 const idle = (m: Machine) => !["Sending","Calibrating"].includes(m.displayState || "") && !!m.connected && !m.stale && ["IDLE", "FINISH", "FAILED"].includes(m.rawState || "");
-export const colorwayOf = (order: Order) => order.items.find((i) => i.colorway)?.colorway || "";
 const groupTitle = (g: PrintGroup) => `Print ${g.label}`;
 
 const family = (t: string) => t.replace(/-AMS$/i, "").split(/[\s-]/)[0].toUpperCase();
@@ -50,11 +49,13 @@ export function OrderPrintButtons({ order, onPrint, onTick }: { order: Order; on
   return (
     <ul className="order-print-checklist" aria-label="Required items">
       {plan.map(g => {
-        const label = g.label[0].toUpperCase()+g.label.slice(1);
+        const color = order.items[Number(g.key.split(":")[0])]?.colorway;
+        const mixed = new Set(order.items.map(i => i.colorway).filter(Boolean)).size > 1;
+        const label = g.label[0].toUpperCase()+g.label.slice(1)+(mixed && color ? " · "+color : "");
         const tick = (checked: boolean) => {
-          for (const id of new Set(g.pieces.map(p=>p.assetId))) {
-            const current = plan.flatMap(x=>x.pieces).filter(p=>p.assetId===id).reduce((n,p)=>n+p.done,0);
-            const change = g.pieces.filter(p=>p.assetId===id).reduce((n,p)=>n+(checked ? p.needed-p.done : -p.done),0);
+          for (const id of new Set(g.pieces.map(p=>(p.creditId ?? p.assetId)))) {
+            const current = plan.flatMap(x=>x.pieces).filter(p=>(p.creditId ?? p.assetId)===id).reduce((n,p)=>n+p.done,0);
+            const change = g.pieces.filter(p=>(p.creditId ?? p.assetId)===id).reduce((n,p)=>n+(checked ? p.needed-p.done : -p.done),0);
             onTick(id,Math.max(0,current+change));
           }
         };
@@ -80,7 +81,7 @@ export function OrderPrintDialog({ order, group, machines, onClose, onSent, noti
   const plate = file?.plates.find((p) => p.index === next.plate);
   // Only AMS-TPU plates print in the order's colour; a membrane or PETG/PLA cap keeps the colours it's sliced with.
   const ordered = !plate?.filaments.length || plate.filaments.every((f) => /^TPU-AMS$/i.test(f.type));
-  const colorway = ordered ? order.items[Number(group.key.split(":")[0])]?.colorway || colorwayOf(order) : "", target = COLORWAYS[colorwayName(colorway)] || "";
+  const colorway = ordered ? order.items[Number(group.key.split(":")[0])]?.colorway || "" : "", target = COLORWAYS[colorwayName(colorway)] || "";
   const material = plate?.filaments[0]?.type || "";
   // Idle printers, best color/material match first.
   const ranked = useMemo(

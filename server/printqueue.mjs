@@ -1,3 +1,4 @@
+import { groupColor } from "./readiness.mjs";
 // The queue is a view of order requirements, never another editable job list.
 export function reservedPieces(watcher, orderPrints) {
   const taken = new Set(watcher?.inFlight() || []);
@@ -15,7 +16,7 @@ export function printQueue(orders, taken = new Set()) {
     for (const group of order.printPlan || []) {
       // Hand-assembled items are ticked off on the order, not printed.
       if (group.done || group.kind === "item") continue;
-      const busy = group.pieces.some((p) => p.done < p.needed && taken.has(`${order.id}:${p.assetId}`));
+      const busy = group.pieces.some((p) => p.done < p.needed && taken.has(`${order.id}:${p.creditId ?? p.assetId}`));
       const missing = group.pieces.filter((p) => p.done < p.needed && !p.plates.length).map((p) => p.name);
       rows.push({
         orderId: order.id,
@@ -49,7 +50,7 @@ export function explainQueue(rows, orders, files, machines, watcher, prints, dis
   for (const row of rows)
     for (const p of row.group?.pieces || []) {
       if (p.done >= p.needed) continue;
-      const key = JSON.stringify([row.orderId, p.assetId]);
+      const key = JSON.stringify([row.orderId, p.creditId ?? p.assetId]);
       if (seen.has(key)) repeated.add(key);
       seen.add(key);
     }
@@ -86,10 +87,10 @@ export function explainQueue(rows, orders, files, machines, watcher, prints, dis
     const { group, orderId } = row;
     if (!group || row.blocked === "Review order requirements") continue;
     const order = byOrder.get(orderId);
-    const color = order.items?.[Number(group.key.split(":")[0])]?.colorway || order.items?.find((i) => i.colorway)?.colorway;
+    const color = groupColor(order, group);
     for (const p of group.pieces) {
       if (p.done >= p.needed) continue;
-      const key = JSON.stringify([orderId, p.assetId]),
+      const key = JSON.stringify([orderId, p.creditId ?? p.assetId]),
         job = activity.get(key);
       if (job) {
         const m = machines.find((m) => m.id === job.printer);

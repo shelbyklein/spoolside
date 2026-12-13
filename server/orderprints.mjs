@@ -24,6 +24,16 @@ export class OrderPrints {
     if (typeof orderId !== "string" || typeof assetId !== "string" || !Number.isInteger(done) || done < 0 || done > 100) throw Error("Invalid piece count");
     this.db.prepare("INSERT INTO order_prints VALUES (?,?,?,?) ON CONFLICT(order_id, asset_id) DO UPDATE SET done=excluded.done, updated=excluded.updated").run(orderId, assetId, done, this.now());
   }
+  setLine(orderId, related, creditId, done) {
+    this.db.exec("BEGIN");
+    try {
+      for (const p of related) this.set(orderId, p.creditId, p.creditId === creditId ? done : p.done);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
   add(orderId, assetIds, delta) {
     const current = this.all()[orderId] || {};
     for (const id of assetIds) this.set(orderId, id, Math.max(0, (current[id] || 0) + delta));
