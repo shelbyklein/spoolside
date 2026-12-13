@@ -1,3 +1,4 @@
+import { FilamentChoice, useSelection } from "./FilamentChoice";
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
 import { Pause, Play, Square, Upload, Trash2, FileBox, RefreshCw, Pencil, Info, Repeat, ChevronDown } from "lucide-react";
 import type { Asset, Category } from "./AssetLibrary";
@@ -229,6 +230,9 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
   useEffect(() => {
     if (plate) setMapping(defaultMapping(plate, machine.trays));
   }, [fileId, plateIndex, plate]);
+  const [photo,setPhoto]=useState(""), [skipping,setSkipping]=useState(false);
+  const selection=useSelection(machine,plate?.filaments,mapping,useAms);
+  useEffect(()=>{setHeld(null);setPhoto("")},[selection.key]);
   // In printer details this folds, with a line on what's ready; in the order print dialog (initialFile) it's the whole form.
   const fold = (summary: string, body: ReactNode) => initialFile ? <div className="start-print">{body}</div> : <Fold title={fileId === LAST ? "Print again" : "Start a print"} summary={summary}><div className="start-print">{body}</div></Fold>;
   if (!files) return fold("Loading…", null);
@@ -236,6 +240,8 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
   // The server looks at the bed with the camera first; `anyway` skips that once you've checked yourself.
   const start = async (anyway = false) => {
     if (!file || !plate) return;
+    if (sending || !(await selection.approve())) return;
+    setSkipping(anyway || !checkBed);
     setSending(true);
     setHeld(null);
     try {
@@ -246,9 +252,9 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
         body: JSON.stringify({ ...(again ? {} : { fileId }), plate: plate.index, amsMapping: mapping, useAms, bedLevelling: level, bedClear: anyway || !checkBed }),
       });
       const body = await r.json().catch(() => ({}));
-      if (body.bed) return setHeld(body.error);
+      if (body.bed) {setPhoto(body.image || ""); return setHeld(body.error);}
       if (!r.ok) throw Error(body.error || "Request failed");
-      notify(`Started ${file.name}${again ? " again" : ""} on ${machine.name}.`);
+      notify(`Sent ${file.name}${again ? " again" : ""} on ${machine.name}.`);
       onSent?.();
     } catch (e) {
       notify((e as Error).message, failure());
@@ -285,22 +291,15 @@ function StartPrint({ machine, notify, initialFile = "", onSent }: { machine: Ma
         <>
           <p className="plate-meta">{duration(plate.minutes)} · {plate.grams} g{plate.quantity ? ` · ${plate.quantity} ${plate.quantity === 1 ? "piece" : "pieces"}` : ""}</p>
           {trays.length > 0 && <label className="check-row"><input type="checkbox" checked={useAms} onChange={(e) => setUseAms(e.target.checked)} /> Use AMS</label>}
-          {useAms && plate.filaments.map((f) => (
-            <label key={f.id} className="slot-row">
-              <span><span className="color-dot" style={{ background: f.color }} /> {f.type} <span aria-hidden="true">→</span> <span className="color-dot" style={{ background: trays.find((t) => t.slot === mapping[f.id - 1])?.color || "transparent" }} /></span>
-              <select aria-label={`AMS slot for filament ${f.id}`} value={mapping[f.id - 1] ?? -1} onChange={(e) => setMapping(previous => { const next = Array.from({length: Math.max(previous.length, f.id)}, (_, i) => previous[i] ?? -1); next[f.id - 1] = Number(e.target.value); return next; })}>
-                <option value={-1} disabled>Choose slot</option>
-                {trays.map((t) => <option key={t.slot} value={t.slot}>Slot {t.slot + 1} · {t.type}</option>)}
-              </select>
-            </label>
-          ))}
+          {useAms && plate.filaments.map(f=><FilamentChoice key={f.id} f={f} machine={machine} mapping={mapping} choose={setMapping}/>)}
           {!useAms && <p className="plate-meta">Prints from the external spool{machine.external ? ` (${machine.external.type})` : ""}.</p>}
+          {selection.warnings.map((w,i)=><p key={i} className="order-print-warn">{w}</p>)}
           <Toggle label="Bed leveling" checked={level} onChange={setLevel} />
           <Toggle label="Check the bed with the camera first" checked={checkBed} onChange={setCheckBed} hint="Off: start without looking, when you know the bed is clear" />
-          <button className="primary" disabled={sending || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => start()}>
-            <Play size={16} /> {sending ? (checkBed ? "Checking the bed…" : "Starting…") : "Start print"}
+          <button className="primary" disabled={sending || selection.invalid || (useAms && plate.filaments.some((f) => (mapping[f.id - 1] ?? -1) < 0))} onClick={() => start()}>
+            <Play size={16} /> {sending ? (!skipping ? "Checking the bed…" : "Starting…") : "Start print"}
           </button>
-          {held && <BedHeld reason={held} busy={sending} onAnyway={() => start(true)} />}
+          {held && photo && <img className="held-photo" alt="Bed at the time of the check" src={"data:image/jpeg;base64,"+photo}/>}{held && <BedHeld reason={held} busy={sending} onAnyway={() => start(true)} />}
         </>
       )}
     </>);

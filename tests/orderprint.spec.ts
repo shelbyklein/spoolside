@@ -58,11 +58,17 @@ test('order rows print their case and faceplates on the best-matching printer', 
   // AMS 2's red is PLA; the plate is TPU, so AMS 3's red TPU wins.
   await expect(dialog.getByLabel('Printer')).toHaveValue('red');
   await expect(dialog.getByLabel('Printer').locator('option[value="pla"]')).toContainText('no TPU loaded');
-  await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('1');
+  await expect(dialog.getByRole('radio',{name:/Slot 2/})).toBeChecked();
   const start = dialog.getByRole('button', { name: 'Start print on AMS 3' });
   await expect(dialog.getByLabel('Build plate is clear')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'Bed leveling' })).toBeChecked();
   await expect(dialog.getByRole('switch', { name: 'Check the bed with the camera first' })).toBeChecked();
+  await dialog.getByRole('radio',{name:/Slot 1/}).check();
+  await expect(dialog.locator('.order-print-warn')).toContainText('Requested Red');
+  await start.click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(posts).toHaveLength(0);
+  await dialog.getByRole('radio',{name:/Slot 2/}).check();
   await start.click();
   const held = dialog.getByRole('alert');
   await expect(held).toContainText('A grey case is still on the plate.');
@@ -195,8 +201,8 @@ test('PlayPad storage plate (PETG) picks the printer with transparent PETG and p
   await page.getByRole('button', { name: 'Print PlayPad', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Print PlayPad for #10950' });
   await expect(dialog.getByLabel('Printer')).toHaveValue('ams2');
-  await expect(dialog.getByLabel('AMS slot for filament 1')).toHaveValue('0');
-  await expect(dialog.getByLabel('AMS slot for filament 1').locator('option[value="0"]')).toContainText('transparent');
+  await expect(dialog.getByRole('radio',{name:/Slot 1/})).toBeChecked();
+  await expect(dialog.locator('.slot-picker label').first()).toContainText('transparent');
   await expect(dialog.getByRole('button', { name: 'Start print on AMS 2' })).toBeEnabled();
   await page.unrouteAll({ behavior: "wait" });
   await context.close();

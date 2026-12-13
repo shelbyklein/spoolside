@@ -871,10 +871,10 @@ function App() {
               <button className="secondary" onClick={() => setTab("Orders")}>
                 <ShoppingBag size={16} /> View orders
               </button>
-              {remote && <NotificationSettings />}
-              {remote && <AutoPrintSetting auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />}
-              {remote && <PrinterSettings machines={machines} onOpen={(id) => { setTab("Printers"); openDetail(id); }} />}
               {remote && <ClaudeSettings />}
+              {remote && <PrinterSettings machines={machines} onOpen={(id) => { setTab("Printers"); openDetail(id); }} />}
+              {remote && <AutoPrintSetting auto={dispatch.auto} vision={dispatch.vision} onChange={setAutoPrint} />}
+              {remote && <NotificationSettings />}
               <h2>App updates</h2>
               <p>Checks for updates when you reopen the app. Refresh here to get the latest version now.</p>
               <RefreshAppButton checking={appUpdates.checking} refresh={appUpdates.refresh} />
